@@ -6,6 +6,22 @@ import { renderStep } from '../app.js';
 
 const TRAJ_DEMO_RELS = [0, 2, 4, 6, 8].map(n => `trajectoryviewer/${n}.ply`);
 
+// Max length for the joined-IDs form of the directory name. Long subject IDs
+// (e.g. "fetal.week21.left.pial.surf") times a long sequence can exceed the
+// filesystem's per-component limit (255 on APFS/exFAT), causing ENAMETOOLONG.
+const TRAJ_NAME_MAX = 150;
+
+function trajDirName(seq, suffix) {
+    const joined = seq.join('-');
+    if (joined.length <= TRAJ_NAME_MAX) return joined + suffix;
+    let hash = 0;
+    for (let i = 0; i < joined.length; i++) {
+        hash = (Math.imul(31, hash) + joined.charCodeAt(i)) | 0;
+    }
+    const hashHex = (hash >>> 0).toString(16).padStart(8, '0');
+    return `${seq[0]}...${seq[seq.length - 1]}_n${seq.length}_${hashHex}${suffix}`;
+}
+
 // ── Step 5 — Trajectory ──────────────────────────────────────────────────
 
 export async function loadExistingTrajectories() {
@@ -329,7 +345,7 @@ export async function loadTrajectoryFromDisk(traj) {
 export async function runTrajectory() {
     if (!state.projectRoot || state.trajSeq.length < 2) return;
     const suffix    = state.trajMode === 'smooth' ? '_smooth' : '';
-    const traj_name = state.trajSeq.join('-') + suffix;
+    const traj_name = trajDirName(state.trajSeq, suffix);
     setStatus('Submitting trajectory job…');
     try {
         const { job_id, out_dir } = await startTrajectory({

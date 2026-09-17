@@ -98,6 +98,7 @@ def spherize(input_path: str, *, out_dir: str = None, progress=None) -> dict:
     else:
         sphere_path = input_path[:-4] + ".sphere.ply"
 
+    tmp0 = os.path.join(dir_, f".{base}.mm_tmp0.ply")
     tmp1 = os.path.join(dir_, f".{base}.mm_tmp1.ply")
     tmp2 = os.path.join(dir_, f".{base}.mm_tmp2.ply")
 
@@ -111,7 +112,7 @@ def spherize(input_path: str, *, out_dir: str = None, progress=None) -> dict:
 
     # ── Step 1: Euler characteristic ─────────────────────────────────────────
     _emit(0.05)
-    _, f = igl.read_triangle_mesh(input_path)
+    v, f = igl.read_triangle_mesh(input_path)
     euler = euler_characteristic(f)
     if euler != 2:
         raise ValueError(
@@ -120,10 +121,20 @@ def spherize(input_path: str, *, out_dir: str = None, progress=None) -> dict:
         )
     _emit(0.10)
 
+    # meshparam_mac's PLY reader (main.c, 2009) hardcodes "read exactly 3
+    # floats per vertex line". A PLY with extra per-vertex properties (e.g.
+    # VTK-exported meshes carrying nx,ny,nz normals) desyncs its fscanf calls
+    # from the first vertex onward, corrupting the face indices it reads
+    # later and producing garbage triangle connectivity (surfaces as
+    # "more neighbors than what we can handle" / a crash). Write a
+    # position-and-topology-only PLY so meshparam always gets the 3-column
+    # format it expects, regardless of the source file's extra properties.
+    igl.write_triangle_mesh(tmp0, v, f)
+
     try:
         # ── Step 2: meshparam ────────────────────────────────────────────────
         r = sp.run(
-            [meshparam, "-i", input_path, "-o", tmp1],
+            [meshparam, "-i", tmp0, "-o", tmp1],
             capture_output=True, text=True,
         )
         if r.returncode != 0:
@@ -160,7 +171,7 @@ def spherize(input_path: str, *, out_dir: str = None, progress=None) -> dict:
         _emit(1.0)
 
     finally:
-        for p in (tmp1, tmp2):
+        for p in (tmp0, tmp1, tmp2):
             try:
                 os.unlink(p)
             except FileNotFoundError:
@@ -350,9 +361,20 @@ def compute_curvature(mesh_path: str, *, out_dir: str = None, progress=None) -> 
 
     dir_     = os.path.dirname(mesh_path)
     base     = os.path.splitext(os.path.basename(mesh_path))[0]
+    tmp_in   = os.path.join(dir_, f".{base}.mm_curv_in.ply")
     tmp_ply  = os.path.join(dir_, f".{base}.mm_curv_tmp.ply")
     curv_txt = os.path.join(dir_, f"{base}.curv.txt")
     sulc_txt = os.path.join(dir_, f"{base}.sulc.txt")
+
+    # meshgeometry_mac's PLY reader (same vintage/bug as meshparam_mac, see
+    # spherize() above) hardcodes "read exactly 3 floats per vertex line". A
+    # PLY with extra per-vertex properties (e.g. VTK-exported meshes carrying
+    # nx,ny,nz normals) desyncs its reader from the first vertex onward,
+    # corrupting geometry and producing all-NaN curvature/sulcal-depth
+    # output. Write a position-and-topology-only PLY so meshgeometry always
+    # gets the 3-column format it expects.
+    v, f = igl.read_triangle_mesh(mesh_path)
+    igl.write_triangle_mesh(tmp_in, v, f)
 
     if out_dir is not None:
         os.makedirs(str(out_dir), exist_ok=True)
@@ -370,7 +392,7 @@ def compute_curvature(mesh_path: str, *, out_dir: str = None, progress=None) -> 
     try:
         r = sp.run(
             [meshgeometry,
-             "-i", mesh_path,
+             "-i", tmp_in,
              "-centre",
              "-o", tmp_ply,
              "-laplaceSmooth", "0.5", "5",
@@ -388,7 +410,7 @@ def compute_curvature(mesh_path: str, *, out_dir: str = None, progress=None) -> 
         _emit(1.0)
 
     finally:
-        for p in (tmp_ply, curv_txt, sulc_txt):
+        for p in (tmp_in, tmp_ply, curv_txt, sulc_txt):
             try:
                 os.unlink(p)
             except FileNotFoundError:

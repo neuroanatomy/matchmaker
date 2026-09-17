@@ -1,5 +1,6 @@
 import os
 import gzip
+import hashlib
 import json
 import shutil
 from datetime import datetime, timezone
@@ -33,6 +34,20 @@ def _parse_positive_int(body: dict, key: str, default: int, max_value: int) -> i
     if not isinstance(val, int) or isinstance(val, bool) or not (1 <= val <= max_value):
         raise ValueError(f"{key} must be an integer in [1, {max_value}]")
     return val
+
+
+# Max length for the joined-IDs form of a trajectory directory name. Long subject
+# IDs times a long sequence can exceed the filesystem's per-component name limit
+# (255 on APFS/exFAT), causing ENAMETOOLONG on mkdir.
+_TRAJ_NAME_MAX = 150
+
+
+def _traj_dirname(seq: list, suffix: str) -> str:
+    joined = "-".join(seq)
+    if len(joined) <= _TRAJ_NAME_MAX:
+        return joined + suffix
+    digest = hashlib.sha1(joined.encode("utf-8")).hexdigest()[:8]
+    return f"{seq[0]}...{seq[-1]}_n{len(seq)}_{digest}{suffix}"
 
 
 def create_app(data_root: str) -> Flask:
@@ -578,7 +593,11 @@ def create_app(data_root: str) -> Flask:
 
         if not traj_name:
             suffix = "_smooth" if mode == "smooth" else ""
-            traj_name = "-".join(seq) + suffix
+            traj_name = _traj_dirname(seq, suffix)
+        elif len(traj_name) > _TRAJ_NAME_MAX:
+            # Guard against an overly long name from any caller (frontend/script) that
+            # bypassed the shortening logic — mkdir would otherwise raise ENAMETOOLONG.
+            traj_name = _traj_dirname(seq, "_smooth" if mode == "smooth" else "")
 
         out_dir = str(
             Path(os.path.abspath(project_root)) / "data" / "derived" / "trajectories" / traj_name
