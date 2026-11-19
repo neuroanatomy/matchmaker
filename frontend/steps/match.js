@@ -312,6 +312,7 @@ export function renderMatchPanel(container) {
         { id: 'w-smooth',  label: 'Smooth weight',  min: 0, max: 10, step: 0.1, get: () => state.matchWSmooth,  set: v => { state.matchWSmooth  = v; } },
         { id: 'w-deform',  label: 'Deform weight',  min: 0, max: 50, step: 0.5, get: () => state.matchWDeform,  set: v => { state.matchWDeform  = v; } },
         { id: 'w-project', label: 'Project weight', min: 0, max: 10, step: 0.1, get: () => state.matchWProject, set: v => { state.matchWProject = v; } },
+        { id: 'w-bar', label: 'Fold barrier (0 = off)', min: 0, max: 10, step: 0.01, get: () => state.matchWBar, set: v => { state.matchWBar = v; } },
     ].forEach(({ id, label, min, max, step, get, set }) => {
         const row = el('div', { className: 'param-row' });
         const lbl = el('label', { className: 'param-label', htmlFor: `match-${id}` });
@@ -325,9 +326,10 @@ export function renderMatchPanel(container) {
         const vl = el('input');
         vl.type = 'number'; vl.className = 'param-val';
         vl.min = String(min); vl.max = String(max); vl.step = String(step);
-        vl.value = get().toFixed(1);
+        const nd = step < 0.1 ? 2 : 1;
+        vl.value = get().toFixed(nd);
         vl.setAttribute('aria-label', `${label} value`);
-        sl.oninput = () => { set(parseFloat(sl.value)); vl.value = parseFloat(sl.value).toFixed(1); };
+        sl.oninput = () => { set(parseFloat(sl.value)); vl.value = parseFloat(sl.value).toFixed(nd); };
         vl.oninput = () => {
             const v = Math.max(min, Math.min(max, parseFloat(vl.value) || min));
             set(v); sl.value = String(v);
@@ -487,6 +489,7 @@ export async function runMatch(barWrap, fillEl, btn) {
             w_smooth:     state.matchWSmooth,
             w_deform:     state.matchWDeform,
             w_project:    state.matchWProject,
+            w_bar:        state.matchWBar,
         };
         if (ref.rot) body.ref_rot = ref.rot;
         if (mov.rot) body.mov_rot = mov.rot;
@@ -507,6 +510,8 @@ export async function runMatch(barWrap, fillEl, btn) {
                 w_smooth:  state.matchWSmooth,
                 w_deform:  state.matchWDeform,
                 w_project: state.matchWProject,
+                w_bar:     state.matchWBar,
+                folds:     result.folds,
             },
         };
         apiPut('/api/file', {

@@ -592,6 +592,20 @@ export class StereographicOverlay {
         if (this.region === reg) this.region = null;
     }
 
+    // Reverses the drawing direction of a landmark (first anchor becomes last).
+    // path.reverse() swaps each segment's handles; path0 gets the same treatment.
+    reverseRegion(reg) {
+        if (!reg?.path || reg.path.segments.length < 2) return;
+        reg.path.reverse();
+        if (reg.path0?.length) {
+            reg.path0 = reg.path0.slice().reverse().map(a => (
+                { px: a.px, py: a.py, ix: a.ox, iy: a.oy, ox: a.ix, oy: a.iy }));
+        }
+        this._rebuildClipPaths(reg);
+        this._updateDecoration(reg);
+        if (this.onChange) this.onChange();
+    }
+
     renameRegion(reg, name) {
         reg.name = name;
         if (reg._label) reg._label.content = name;

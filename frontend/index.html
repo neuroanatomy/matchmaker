@@ -101,7 +101,7 @@
       display: flex; flex-direction: column; gap: 0;
     }
     #rpanel h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); margin-bottom: 12px; }
-    #rpanel-content { display: flex; flex-direction: column; gap: 6px; flex: 1; }
+    #rpanel-content { display: flex; flex-direction: column; gap: 6px; flex: 1; min-height: 0; }
 
     /* ── Slot tabs (ref / mov) ── */
     .slot-tabs { display: flex; gap: 2px; margin-bottom: 4px; }
@@ -176,7 +176,7 @@
     .sep-label { text-align: center; font-size: 10px; color: var(--muted); margin: 6px 0; }
 
     /* ── File browser ── */
-    .fb-container { flex: 1; overflow-y: auto; max-height: 260px; }
+    .fb-container { flex: 1 1 260px; min-height: 260px; overflow-y: auto; }
     .fb-entry {
       display: flex; align-items: center; gap: 8px;
       padding: 5px 4px; border-radius: 4px; cursor: pointer;
@@ -187,6 +187,12 @@
     .fb-entry:hover    { background: rgba(108,142,191,.15); }
     .fb-entry .icon    { flex-shrink: 0; font-size: 14px; }
     .fb-entry .name    { overflow: hidden; text-overflow: ellipsis; }
+    .fb-tag            { flex-shrink: 0; width: 9px; height: 9px; border-radius: 50%; }
+    .fb-tag + .fb-tag  { margin-left: -4px; }
+    .fb-tag-gray   { background: #9a9a9f; } .fb-tag-green  { background: #5cc85c; }
+    .fb-tag-purple { background: #b072d8; } .fb-tag-blue   { background: #4a90e2; }
+    .fb-tag-yellow { background: #f2c94c; } .fb-tag-red    { background: #e5534b; }
+    .fb-tag-orange { background: #f2994a; }
     .fb-entry.selected { background: rgba(108,142,191,.25); color: #fff; }
     .fb-breadcrumb     { font-size: 11px; color: var(--muted); margin-bottom: 8px; word-break: break-all; }
     .fb-back-btn {
@@ -349,7 +355,8 @@
     .tool-btn.rotate.active { background: var(--accent2); border-color: var(--accent2); color: #1a1a2e; }
 
     /* ── Align step — landmark list ── */
-    .landmark-list { display: flex; flex-direction: column; gap: 3px; margin: 6px 0; max-height: 160px; overflow-y: auto; }
+    .landmark-list { display: flex; flex-direction: column; gap: 3px; margin: 6px 0; flex: 1 1 auto; min-height: 80px; overflow-y: auto; }
+    .align-footer { margin-top: auto; display: flex; flex-direction: column; flex-shrink: 0; }
     .landmark-item {
       display: flex; align-items: center; gap: 4px;
       font-size: 11px; padding: 3px 4px; border-radius: 3px;
@@ -365,8 +372,8 @@
     }
     .landmark-name:focus { border-bottom: 1px solid var(--accent); cursor: text; }
     .landmark-del {
-      font-size: 10px; color: var(--muted); background: none; border: none;
-      cursor: pointer; padding: 0 2px;
+      font-size: 16px; line-height: 1; color: var(--muted); background: none; border: none;
+      cursor: pointer; padding: 0 5px; margin: -3px 0; flex-shrink: 0;  /* negative margin: bigger glyph, same row height */
     }
     .landmark-del:hover { color: #f55; }
 

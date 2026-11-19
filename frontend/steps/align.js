@@ -78,9 +78,17 @@ export async function activateAlign(id) {
         });
 
         state.alignOverlay = new StereographicOverlay(container, state.alignStereoView);
+        window._alignOverlay = state.alignOverlay;   // exposed for E2E tests
 
+        let listedCount = -1;
         state.alignOverlay.onChange = () => {
             if (state.alignSubjectId) state.alignInMemory[state.alignSubjectId] = state.alignOverlay.toJSON();
+            // Refresh the landmark list when a stroke finishes (a new landmark may have been added)
+            const n = state.alignOverlay.regions.length;
+            if (n !== listedCount) {
+                listedCount = n;
+                renderStep(state.currentStep);
+            }
         };
 
         const inMem     = state.alignInMemory[id];
@@ -394,6 +402,16 @@ export function renderAlignPanel(container) {
         nameInput.onchange = () => state.alignOverlay?.renameRegion(reg, nameInput.value);
         item.appendChild(nameInput);
 
+        const revBtn = el('button', { className: 'landmark-del' });
+        revBtn.textContent = '⇄';
+        revBtn.title = 'Reverse line direction (first point becomes last)';
+        revBtn.onclick = e => {
+            e.stopPropagation();
+            state.alignOverlay?.reverseRegion(reg);
+            renderStep(state.currentStep);
+        };
+        item.appendChild(revBtn);
+
         const delBtn = el('button', { className: 'landmark-del' });
         delBtn.textContent = '×';
         delBtn.title = 'Delete landmark';
@@ -412,25 +430,28 @@ export function renderAlignPanel(container) {
     }
     container.appendChild(listEl);
 
-    container.appendChild(el('div', { className: 'sph-divider' }));
+    // Footer: pinned to the bottom of the panel; the landmark list above takes the free space
+    const footer = el('div', { className: 'align-footer' });
+    footer.appendChild(el('div', { className: 'sph-divider' }));
+    container.appendChild(footer);
 
     const loadSulciBtn = el('button', { className: 'load-btn' });
     loadSulciBtn.style.marginTop = '0';
     loadSulciBtn.textContent = 'Load sulci.json';
     loadSulciBtn.onclick = () => loadSulciJSON();
-    container.appendChild(loadSulciBtn);
+    footer.appendChild(loadSulciBtn);
 
     const saveSulciBtn = el('button', { className: 'load-btn' });
     saveSulciBtn.style.background = 'var(--accent2)';
     saveSulciBtn.textContent = 'Save sulci.json';
     saveSulciBtn.onclick = () => saveSulciJSON();
-    container.appendChild(saveSulciBtn);
+    footer.appendChild(saveSulciBtn);
 
     const saveRotBtn = el('button', { className: 'load-btn' });
     saveRotBtn.style.background = '#555';
     saveRotBtn.textContent = 'Save rotation.txt';
     saveRotBtn.onclick = () => saveRotationTxt();
-    container.appendChild(saveRotBtn);
+    footer.appendChild(saveRotBtn);
 
     if (!state.alignOverlay && sphere) {
         setTimeout(() => activateAlign(state.alignSubjectId), 0);

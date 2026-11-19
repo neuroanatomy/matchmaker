@@ -4,7 +4,7 @@ import { meshUrl, apiGet, pollJob, getTrajectories, startTrajectory, deleteTraje
 import { TrajectoryPlayer } from '../components/trajectory.js';
 import { renderStep } from '../app.js';
 
-const TRAJ_DEMO_RELS = [0, 2, 4, 6, 8].map(n => `trajectoryviewer/${n}.ply`);
+const TRAJ_DEMO_RELS = [0, 2, 4, 6, 8].map(n => `demo/trajectory/${n}.ply`);
 
 // Max length for the joined-IDs form of the directory name. Long subject IDs
 // (e.g. "fetal.week21.left.pial.surf") times a long sequence can exceed the
@@ -164,7 +164,7 @@ export function renderTrajectoryPanel(container) {
             modeLbl.textContent = 'Mode';
             modeRow.appendChild(modeLbl);
             const modeGrp = el('div', { className: 'steps-group' });
-            ['raw', 'smooth'].forEach(m => {
+            ['raw', 'smooth', 'joint'].forEach(m => {
                 const btn = el('button', { className: `step-seg${state.trajMode === m ? ' active' : ''}` });
                 btn.textContent = m.charAt(0).toUpperCase() + m.slice(1);
                 btn.onclick = () => { state.trajMode = m; renderStep(state.currentStep); };
@@ -328,7 +328,7 @@ export async function loadTrajectoryFromDisk(traj) {
         if (traj.params) {
             const p = traj.params;
             if (Array.isArray(p.seq) && p.seq.length >= 2) state.trajSeq = [...p.seq];
-            if (p.mode === 'raw' || p.mode === 'smooth') state.trajMode = p.mode;
+            if (p.mode === 'raw' || p.mode === 'smooth' || p.mode === 'joint') state.trajMode = p.mode;
             if (p.n_deformation_smooth != null) state.trajNDeformSmooth = p.n_deformation_smooth;
             if (p.do_icp != null)               state.trajDoIcp         = !!p.do_icp;
             if (p.n_trajectory_smooth != null)  state.trajNTrajSmooth   = p.n_trajectory_smooth;
@@ -344,7 +344,7 @@ export async function loadTrajectoryFromDisk(traj) {
 
 export async function runTrajectory() {
     if (!state.projectRoot || state.trajSeq.length < 2) return;
-    const suffix    = state.trajMode === 'smooth' ? '_smooth' : '';
+    const suffix    = state.trajMode === 'smooth' ? '_smooth' : state.trajMode === 'joint' ? '_joint' : '';
     const traj_name = trajDirName(state.trajSeq, suffix);
     setStatus('Submitting trajectory job…');
     try {

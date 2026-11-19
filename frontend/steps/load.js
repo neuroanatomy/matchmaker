@@ -151,7 +151,7 @@ export function renderLoadPanel(container) {
             addBtn.textContent = path.endsWith('/project.json') ? 'Open project' : '+ Add mesh';
         },
     });
-    fb.navigate(state.dataRoot || null);
+    fb.start(state.dataRoot || null);   // reopens the last visited folder if it still exists
 
     addBtn.onclick = () => addMeshFromBrowser(addBtn.dataset.path);
     container.appendChild(addBtn);

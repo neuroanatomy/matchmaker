@@ -25,6 +25,7 @@ export const state = {
     matchWSmooth: 1.0,
     matchWDeform: 10.0,
     matchWProject: 1.0,
+    matchWBar: 0.1,
     matchViewMode: 'morph',
     matchViewOpacity: 0.6,
     morphSphereData: null,

@@ -10,6 +10,10 @@ import { apiGet } from '../api.js';
  *   });
  *   fb.navigate(null);  // start at data root
  */
+const LAST_DIR_KEY = 'mm_last_dir';
+const rememberDir = d => { try { d ? localStorage.setItem(LAST_DIR_KEY, d) : localStorage.removeItem(LAST_DIR_KEY); } catch { /* storage unavailable */ } };
+const recallDir   = () => { try { return localStorage.getItem(LAST_DIR_KEY); } catch { return null; } };
+
 export class FileBrowser {
     #container;
     #filter;
@@ -32,6 +36,16 @@ export class FileBrowser {
         );
     }
 
+    /** Open the last folder visited (remembered in localStorage); fall back to `fallback`
+     *  (e.g. the data root) when nothing is stored or that folder no longer exists. */
+    async start(fallback = null) {
+        const last = recallDir();
+        if (last && await this.navigate(last)) return true;
+        if (last) rememberDir(null);
+        return this.navigate(fallback);
+    }
+
+    /** Returns true on success, false if the directory could not be listed. */
     async navigate(dir) {
         this.#currentDir = dir;
         this.#container.innerHTML = '<div class="fb-loading">Loading…</div>';
@@ -41,8 +55,9 @@ export class FileBrowser {
             entries = await apiGet('/api/files', dir ? { dir } : {});
         } catch {
             this.#container.innerHTML = '<div class="fb-error">Cannot reach server.</div>';
-            return;
+            return false;
         }
+        if (dir) rememberDir(dir);
 
         this.#container.innerHTML = '';
 
@@ -77,6 +92,12 @@ export class FileBrowser {
 
             const icon = e.is_dir ? '📁' : e.name === 'project.json' ? '📋' : '🔷';
             row.innerHTML = `<span class="icon">${icon}</span><span class="name">${e.name}</span>`;
+            (e.tags || []).filter(t => t.color).forEach(t => {
+                const dot = document.createElement('span');
+                dot.className = `fb-tag fb-tag-${t.color}`;
+                dot.title = t.name;
+                row.appendChild(dot);
+            });
 
             if (e.is_dir) {
                 row.onclick = () => this.navigate(e.path);
@@ -90,5 +111,6 @@ export class FileBrowser {
             }
             this.#container.appendChild(row);
         });
+        return true;
     }
 }
