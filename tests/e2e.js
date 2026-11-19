@@ -37,7 +37,7 @@ function startServer() {
     return new Promise((resolve, reject) => {
         // Resolve the Python binary directly so kill() reaches the Flask process.
         const pythonBin = execFileSync(
-            'conda', ['run', '-n', 'py310', 'which', 'python']
+            'conda', ['run', '-n', process.env.MATCHMAKER_CONDA_ENV || 'mm312', 'which', 'python']
         ).toString().trim();
 
         const env = {
@@ -253,6 +253,30 @@ test('mesh.ply loads and renders non-background pixels', async () => {
         `Expected non-background pixels in canvas centre, got ${nonBgCount}/25`);
 });
 
+// ── File browser remembers the last folder ───────────────────────────────────
+
+test('FileBrowser.start: reopens the remembered folder, falls back to the root if it vanished', async () => {
+    const res = await page.evaluate(async (root) => {
+        const { FileBrowser } = await import('/components/filebrowser.js');
+        const run = async (stored) => {
+            if (stored) localStorage.setItem('mm_last_dir', stored); else localStorage.removeItem('mm_last_dir');
+            const c = document.createElement('div');
+            const fb = new FileBrowser(c);
+            await fb.start(root);
+            return { crumb: c.querySelector('.fb-breadcrumb')?.textContent, kept: localStorage.getItem('mm_last_dir') };
+        };
+        const sub = root + '/tests';
+        const ok      = await run(sub);
+        const gone    = await run(root + '/__does_not_exist__');
+        const nothing = await run(null);
+        return { ok, gone, nothing, sub, root };
+    }, path.resolve(__dirname, '..'));
+    assert.equal(res.ok.kept, res.sub, 'existing remembered folder should be opened and kept');
+    assert.equal(res.ok.crumb, 'MatchMaker/tests'.replace('MatchMaker', res.root.split('/').pop()) );
+    assert.equal(res.gone.kept, res.root, 'vanished folder: falls back to the root and remembers it');
+    assert.equal(res.nothing.kept, res.root, 'no stored folder: opens the root');
+});
+
 // ── Align step — rotation slider tests ───────────────────────────────────────
 //
 // These tests share sequential state:
@@ -367,6 +391,36 @@ test('Align: programmatic applyDrag updates Tilt↕ and Spin↔ slider values', 
         `Tilt↕ slider should reflect horizontal drag (Ry rotation), got ${after.tiltv}°`);
     assert.ok(Math.abs(after.tilth) < 5,
         `Spin↔ slider should stay near 0 for pure horizontal drag, got ${after.tilth}°`);
+});
+
+test('Align: reverse button flips a landmark (anchors reversed, handles swapped)', async () => {
+    const r = await page.evaluate(() => {
+        const ov = window._alignOverlay;
+        if (!ov) return { skip: true };
+        const reg = ov.addRegion('rev_test');
+        ov.region = reg;
+        const P = ov._paper;
+        reg.path.add(new P.Segment(new P.Point(100, 100), null, new P.Point(10, 0)));
+        reg.path.add(new P.Segment(new P.Point(200, 150), new P.Point(-5, 3), null));
+        ov._saveRef();
+        const before = JSON.parse(JSON.stringify(reg.path0));
+        const firstX = reg.path.firstSegment.point.x;
+        ov.reverseRegion(reg);
+        const after = reg.path0;
+        const out = {
+            n: after.length,
+            anchorsReversed: Math.abs(after[0].px - before[1].px) < 1e-9 && Math.abs(after[1].px - before[0].px) < 1e-9,
+            handlesSwapped: Math.abs(after[0].ix - before[1].ox) < 1e-9 && Math.abs(after[0].ox - before[1].ix) < 1e-9,
+            pathFlipped: reg.path.lastSegment.point.x === firstX,
+        };
+        ov.deleteRegion(reg);
+        return out;
+    });
+    assert.ok(!r.skip, 'align overlay should be exposed as window._alignOverlay');
+    assert.equal(r.n, 2);
+    assert.ok(r.anchorsReversed, 'path0 anchors should be reversed');
+    assert.ok(r.handlesSwapped, 'in/out handles should be swapped');
+    assert.ok(r.pathFlipped, 'Paper path should be reversed');
 });
 
 // ── Load step tests (TC-L01 through TC-L09) ───────────────────────────────────
