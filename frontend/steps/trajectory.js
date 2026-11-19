@@ -4,7 +4,6 @@ import { meshUrl, apiGet, pollJob, getTrajectories, startTrajectory, deleteTraje
 import { TrajectoryPlayer } from '../components/trajectory.js';
 import { renderStep } from '../app.js';
 
-const TRAJ_DEMO_RELS = [0, 2, 4, 6, 8].map(n => `demo/trajectory/${n}.ply`);
 
 // Max length for the joined-IDs form of the directory name. Long subject IDs
 // (e.g. "fetal.week21.left.pial.surf") times a long sequence can exceed the
@@ -228,13 +227,6 @@ export function renderTrajectoryPanel(container) {
     playHdr.textContent = 'Playback';
     playSec.appendChild(playHdr);
 
-    if (!state.projectRoot && !state.player?.isLoaded) {
-        const demoBtn = el('button', { className: 'load-btn' });
-        demoBtn.textContent = 'Load demo trajectory';
-        demoBtn.onclick = () => loadTrajectoryDemo();
-        playSec.appendChild(demoBtn);
-    }
-
     if (state.player?.isLoaded) {
         const info = el('div', { className: 'traj-info' });
         info.textContent = `${state.player.frameCount} frames`;
@@ -402,24 +394,6 @@ export function confirmDeleteTrajectory(traj, rowEl, secEl) {
     confirmEl.appendChild(noBtn);
 
     rowEl.appendChild(confirmEl);
-}
-
-export async function loadTrajectoryDemo() {
-    setStatus('Loading trajectory demo…');
-    const urls = TRAJ_DEMO_RELS.map(rel => meshUrl(state.dataRoot + '/' + rel));
-    try {
-        if (!state.player) {
-            state.player = new TrajectoryPlayer(state.viewer);
-            state.player.onSeek(t => updateScrubber(t));
-        }
-        window._player = state.player;
-        await state.player.load(urls);
-        state.loadedTrajDir = null;
-        setStatus(`Trajectory loaded — ${state.player.frameCount} frames`);
-        renderTrajectoryPanel(document.getElementById('rpanel-content'));
-    } catch (e) {
-        setStatus(`Trajectory error: ${e.message}`);
-    }
 }
 
 // ── Trajectory helpers ───────────────────────────────────────────────────
