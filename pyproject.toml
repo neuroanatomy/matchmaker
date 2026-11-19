@@ -6,21 +6,26 @@ build-backend = "setuptools.build_meta"
 name = "matchmaker"
 version = "0.1.0"
 description = "Unified tool for matching brain surface meshes"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 dependencies = [
     "flask>=3.0",
+    "numpy",
+    "scipy",
+    "libigl",
+    "quadrants",
 ]
 
 [project.scripts]
 matchmaker = "matchmaker.cli:main"
 matchmaker-match = "matchmaker.cli_match:main"
+matchmaker-trajectory = "matchmaker.cli_trajectory:main"
 
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["matchmaker*"]
 
 [tool.setuptools.package-data]
-matchmaker = ["bin/**/*", "frontend/**/*"]
+matchmaker = ["frontend/**/*", "morph_runner.mjs"]
 
 [tool.pytest.ini_options]
 markers = ["slow: marks tests as slow-running (deselect with -m 'not slow')"]
