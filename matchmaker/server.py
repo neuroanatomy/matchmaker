@@ -8,6 +8,7 @@ from pathlib import Path
 from flask import Flask, jsonify, request, send_file, Response
 import matchmaker
 from matchmaker import jobs, pipeline
+from matchmaker.finder_tags import get_tags
 
 
 def _copy_mesh_into_project(root: Path, subject_id: str, source_path: str, now: str) -> Path:
@@ -96,6 +97,7 @@ def create_app(data_root: str) -> Flask:
                 "path": str(p),
                 "is_dir": p.is_dir(),
                 "size": p.stat().st_size if p.is_file() else None,
+                "tags": get_tags(p),
             })
         return jsonify(entries)
 
@@ -223,17 +225,10 @@ def create_app(data_root: str) -> Flask:
         name = str(target)
         if not (name.endswith(".ply") or name.endswith(".ply.gz")):
             return jsonify({"error": "Not a PLY file"}), 400
-        import io as _io
-        import trimesh as _trimesh
-        if name.endswith(".gz"):
-            with gzip.open(target, "rb") as f:
-                data = f.read()
-            mesh = _trimesh.load(_io.BytesIO(data), file_type="ply", process=False)
-        else:
-            mesh = _trimesh.load(name, process=False)
-        c = mesh.vertices.mean(axis=0)
-        verts = (mesh.vertices - c).tolist()
-        faces = mesh.faces.tolist()
+        mesh_v, mesh_f = pipeline._read_ply(name)
+        c = mesh_v.mean(axis=0)
+        verts = (mesh_v - c).tolist()
+        faces = mesh_f.tolist()
         return jsonify({"vertices": verts, "faces": faces})
 
     # ── Spherize ──────────────────────────────────────────────────────────────
@@ -361,13 +356,14 @@ def create_app(data_root: str) -> Flask:
         w_smooth  = float(body.get("w_smooth", 1.0))
         w_deform  = float(body.get("w_deform", 10.0))
         w_project = float(body.get("w_project", 1.0))
+        w_bar     = float(body.get("w_bar", pipeline.DEFAULT_W_BAR))
         job_id = jobs.submit(
             pipeline.run_match,
             str(ref_ply), str(ref_sphere), ref_rot,
             str(mov_ply), str(mov_sphere), mov_rot,
             str(morph), str(out_dir),
             k=k, nsteps=nsteps,
-            w_smooth=w_smooth, w_deform=w_deform, w_project=w_project,
+            w_smooth=w_smooth, w_deform=w_deform, w_project=w_project, w_bar=w_bar,
         )
         return jsonify({"job_id": job_id})
 
@@ -587,17 +583,19 @@ def create_app(data_root: str) -> Flask:
         seq          = body.get("seq") or []
         traj_name    = (body.get("traj_name") or "").strip()
         mode         = body.get("mode", "raw")
+        if mode not in ("raw", "smooth", "joint"):
+            return jsonify({"error": "mode must be raw, smooth or joint"}), 400
 
         if not project_root or len(seq) < 2:
             return jsonify({"error": "project_root and seq (≥2 subjects) required"}), 400
 
         if not traj_name:
-            suffix = "_smooth" if mode == "smooth" else ""
+            suffix = {"smooth": "_smooth", "joint": "_joint"}.get(mode, "")
             traj_name = _traj_dirname(seq, suffix)
         elif len(traj_name) > _TRAJ_NAME_MAX:
             # Guard against an overly long name from any caller (frontend/script) that
             # bypassed the shortening logic — mkdir would otherwise raise ENAMETOOLONG.
-            traj_name = _traj_dirname(seq, "_smooth" if mode == "smooth" else "")
+            traj_name = _traj_dirname(seq, {"smooth": "_smooth", "joint": "_joint"}.get(mode, ""))
 
         out_dir = str(
             Path(os.path.abspath(project_root)) / "data" / "derived" / "trajectories" / traj_name
@@ -625,6 +623,9 @@ def create_app(data_root: str) -> Flask:
                 ("n_trajectory_smooth", 1),
                 ("n_spatial_smooth", 1),
                 ("lambda_spatial", 0.005),
+                ("untangle", True),
+                ("joint_K", 300),
+                ("joint_w_bar", 0.01),
             ]
         }
 

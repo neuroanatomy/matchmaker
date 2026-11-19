@@ -3,7 +3,7 @@
 matchmaker-match — Run the full morph + match pipeline for a pair of surfaces.
 
 Usage:
-    conda run -n py310 matchmaker-match REF_PLY MOV_PLY [options]
+    matchmaker-match REF_PLY MOV_PLY [options]
 
 Arguments:
     REF_PLY     Path to the reference surface PLY
@@ -21,6 +21,7 @@ Options:
     --w-smooth F     Sphere-smoothness weight (default: 1.0)
     --w-deform F     Deformation-smoothness weight (default: 10.0)
     --w-project F    Surface-alignment weight (default: 1.0)
+    --w-bar F        Fold-barrier weight; 0 disables (default: 0.1)
     --skip-morph     Use MOV sphere as-is (no SBN morph) — for testing only
 """
 import argparse
@@ -94,6 +95,8 @@ def main():
     ap.add_argument("--w-smooth",  type=float, default=1.0)
     ap.add_argument("--w-deform",  type=float, default=10.0)
     ap.add_argument("--w-project", type=float, default=1.0)
+    ap.add_argument("--w-bar",     type=float, default=pipeline.DEFAULT_W_BAR,
+                    help="fold-barrier weight (0 = original matchmesh energy)")
     ap.add_argument("--skip-morph", action="store_true")
     args = ap.parse_args()
 
@@ -163,6 +166,7 @@ def main():
         w_smooth=args.w_smooth,
         w_deform=args.w_deform,
         w_project=args.w_project,
+        w_bar=args.w_bar,
     )
 
     # Write params.json for provenance
@@ -180,6 +184,8 @@ def main():
             "w_smooth":  args.w_smooth,
             "w_deform":  args.w_deform,
             "w_project": args.w_project,
+            "w_bar":     args.w_bar,
+            "folds":     result.get("folds"),
         },
     }
     (out_dir / "params.json").write_text(json.dumps(params, indent=2))

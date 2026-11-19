@@ -7,17 +7,18 @@ from pathlib import Path
 import igl
 import numpy as np
 
+from .meshgeometry import curvature_maps, smooth_sphere
+from .meshparam import spherical_parametrisation
+from .untangle import count_folds as _count_folds, untangle as _untangle
+
 _pkg_dir = Path(__file__).parent
-# Binaries: matchmaker/bin/ (installed) → matchmaker_prev/bin/ (dev)
-_bin_roots = [
-    _pkg_dir / "bin",
-    _pkg_dir.parent / "matchmaker_prev" / "bin",
-]
-# Python tools: homogeneous/ symlink lives next to the package
+# Python tools (homogeneous.py, matchmesh.py): inside the package (matchmaker/)
 _tool_roots = [
-    _pkg_dir / "tools",
-    _pkg_dir.parent / "homogeneous",
+    _pkg_dir,
 ]
+
+# Default weight of the fold barrier in run_match (0 = original matchmesh energy).
+DEFAULT_W_BAR = 0.1
 
 # spherize()'s homogeneous.py resampling parameters — fixed for reproducibility
 # (see CLAUDE.md "Match Parameters and Reproducibility"); not user-configurable.
@@ -25,16 +26,6 @@ _SPHERIZE_N = 5000  # target vertex count
 _SPHERIZE_S = 0.3   # alpha
 _SPHERIZE_T = 0.5   # tau
 _SPHERIZE_A = 25    # aspect-ratio
-
-
-def _find_bin(rel: str) -> str:
-    for root in _bin_roots:
-        p = root / rel
-        if p.exists():
-            return str(p)
-    raise FileNotFoundError(
-        f"Binary not found: {rel}\nSearched: {[str(r) for r in _bin_roots]}"
-    )
 
 
 def _find_tool(name: str) -> str:
@@ -77,9 +68,9 @@ def spherize(input_path: str, *, out_dir: str = None, progress=None) -> dict:
 
     Steps:
       1. Euler characteristic check (must be 2)
-      2. meshparam_mac  → initial sphere parameterisation
-      3. meshgeometry_mac → Laplace-smoothed normalised sphere
-      4. node homogeneous.js → uniform vertex density
+      2. matchmaker/meshparam.py → initial sphere parameterisation (port of the old meshparam binary)
+      3. matchmaker/meshgeometry.py → Laplace-smoothed normalised sphere
+      4. homogeneous.py → uniform vertex density
 
     If ``out_dir`` is given, writes ``sphere.ply`` there; otherwise writes
     ``<stem>.sphere.ply`` alongside the input (legacy behaviour).
@@ -98,12 +89,8 @@ def spherize(input_path: str, *, out_dir: str = None, progress=None) -> dict:
     else:
         sphere_path = input_path[:-4] + ".sphere.ply"
 
-    tmp0 = os.path.join(dir_, f".{base}.mm_tmp0.ply")
-    tmp1 = os.path.join(dir_, f".{base}.mm_tmp1.ply")
     tmp2 = os.path.join(dir_, f".{base}.mm_tmp2.ply")
 
-    meshparam    = _find_bin("meshparam/meshparam_mac")
-    meshgeometry = _find_bin("meshgeometry/meshgeometry_mac")
     homogeneous  = _find_tool("homogeneous.py")
 
     def _emit(p):
@@ -121,39 +108,16 @@ def spherize(input_path: str, *, out_dir: str = None, progress=None) -> dict:
         )
     _emit(0.10)
 
-    # meshparam_mac's PLY reader (main.c, 2009) hardcodes "read exactly 3
-    # floats per vertex line". A PLY with extra per-vertex properties (e.g.
-    # VTK-exported meshes carrying nx,ny,nz normals) desyncs its fscanf calls
-    # from the first vertex onward, corrupting the face indices it reads
-    # later and producing garbage triangle connectivity (surfaces as
-    # "more neighbors than what we can handle" / a crash). Write a
-    # position-and-topology-only PLY so meshparam always gets the 3-column
-    # format it expects, regardless of the source file's extra properties.
-    igl.write_triangle_mesh(tmp0, v, f)
-
     try:
-        # ── Step 2: meshparam ────────────────────────────────────────────────
-        r = sp.run(
-            [meshparam, "-i", tmp0, "-o", tmp1],
-            capture_output=True, text=True,
-        )
-        if r.returncode != 0:
-            raise RuntimeError(f"meshparam failed:\n{r.stderr or r.stdout}")
+        # ── Step 2: spherical parametrisation (matchmaker/meshparam.py) ──────
+        sphere = spherical_parametrisation(v, f)
         _emit(0.40)
 
-        # ── Step 3: meshgeometry ─────────────────────────────────────────────
-        r = sp.run(
-            [meshgeometry, "-i", tmp1,
-             "-normalise", "-scale", "0.01",
-             "-sphereLaplaceSmooth", "1", "5000",
-             "-o", tmp2],
-            capture_output=True, text=True,
-        )
-        if r.returncode != 0:
-            raise RuntimeError(f"meshgeometry failed:\n{r.stderr or r.stdout}")
+        # ── Step 3: normalise + Laplace smoothing that keeps radii (matchmaker/meshgeometry.py)
+        igl.write_triangle_mesh(tmp2, smooth_sphere(sphere, f).astype(np.float32), f)
         _emit(0.70)
 
-        # ── Step 4: homogeneous.py (Taichi CPU) ──────────────────────────────
+        # ── Step 4: homogeneous.py (Quadrants CPU) ──────────────────────────────
         r = sp.run(
             [sys.executable, homogeneous,
              "-i", tmp2,
@@ -171,7 +135,7 @@ def spherize(input_path: str, *, out_dir: str = None, progress=None) -> dict:
         _emit(1.0)
 
     finally:
-        for p in (tmp0, tmp1, tmp2):
+        for p in (tmp2,):
             try:
                 os.unlink(p)
             except FileNotFoundError:
@@ -181,12 +145,15 @@ def spherize(input_path: str, *, out_dir: str = None, progress=None) -> dict:
 
 
 def run_morph(ref_sphere_path, sulci_ref, sulci_mov, out_dir,
-              *, rot_ref_path=None, rot_mov_path=None, progress=None) -> dict:
+              *, rot_ref_path=None, rot_mov_path=None, untangle=True, progress=None) -> dict:
     """Run SBN morph via morph_runner.mjs and save morph.sphere.ply.
 
     sulci_ref, sulci_mov: parsed sulci.json content (list of dicts).
     Writes morph.sphere.ply into out_dir.
-    Returns {"morph_sphere_path": str}.
+
+    untangle: remove folded triangles from the morphed sphere (cheap; fresh morphs can have
+    hundreds, moving vertices by <= ~0.075 on the unit sphere). See matchmaker/untangle.py.
+    Returns {"morph_sphere_path": str, "folds_before": int, "folds_after": int}.
     """
     import json as _json
     import tempfile as _tmp
@@ -238,6 +205,11 @@ def run_morph(ref_sphere_path, sulci_ref, sulci_mov, out_dir,
 
         out = _json.loads(r.stdout)
         morphed = _np.array(out["vertices"], dtype=_np.float32)
+        folds_before = folds_after = _count_folds(morphed, F)
+        if untangle and folds_before:
+            morphed, info = _untangle(morphed, F)
+            morphed = morphed.astype(_np.float32)
+            folds_after = info["folds_after"]
         igl.write_triangle_mesh(morph_path, morphed, F)
         _emit(1.0)
 
@@ -248,14 +220,15 @@ def run_morph(ref_sphere_path, sulci_ref, sulci_mov, out_dir,
             except FileNotFoundError:
                 pass
 
-    return {"morph_sphere_path": morph_path}
+    return {"morph_sphere_path": morph_path,
+            "folds_before": folds_before, "folds_after": folds_after}
 
 
 def run_match(ref_ply, ref_sphere, ref_rot,
               mov_ply, mov_sphere, mov_rot,
               morph_sphere_path, out_dir,
               *, k=100, nsteps=1,
-              w_smooth=1.0, w_deform=10.0, w_project=1.0,
+              w_smooth=1.0, w_deform=10.0, w_project=1.0, w_bar=DEFAULT_W_BAR,
               progress=None) -> dict:
     """Run matchmesh2 to align the moving sphere to the reference sphere.
 
@@ -263,7 +236,11 @@ def run_match(ref_ply, ref_sphere, ref_rot,
     calls matchmesh_runner.py as a subprocess. Progress pulses between
     0.15 and 0.85 as optimisation iterations arrive on stdout.
 
-    Returns {"matched_ply": str, "matched_sphere": str}.
+    w_bar: weight of the fold barrier (matchmaker/untangle.py) added to the energy; 0 disables
+    it and gives the original matchmesh behaviour. With w_bar > 0 the matched sphere has no
+    folded triangle and the matching energy is usually lower (docs/34.invertible-merge.md).
+
+    Returns {"matched_ply", "matched_sphere", "folds": folded triangles in the matched sphere}.
     """
     out_dir = str(out_dir)
 
@@ -297,11 +274,11 @@ def run_match(ref_ply, ref_sphere, ref_rot,
     runner = str(Path(__file__).parent / "matchmesh_runner.py")
     # matchmesh2 "ref" = UI's mov (brain to project onto) = mov_dir
     # matchmesh2 "mov" = UI's ref (sphere to deform)      = ref_dir
-    # (see docs/20.checkpoint-16.md "Discovery 4" and scripts/match_pair.py)
+    # (see docs/20.checkpoint-16.md "Discovery 4")
     cmd = [
         sys.executable, runner,
         mov_dir, ref_dir, str(morph_sphere_path), out_dir,  # swap: mov→mm_ref, ref→mm_mov
-        str(nsteps), str(k), str(w_smooth), str(w_deform), str(w_project),
+        str(nsteps), str(k), str(w_smooth), str(w_deform), str(w_project), str(w_bar),
     ]
 
     proc = sp.Popen(cmd, stdout=sp.PIPE, stderr=sp.STDOUT, text=True)
@@ -338,16 +315,21 @@ def run_match(ref_ply, ref_sphere, ref_rot,
     except Exception:
         pass  # non-fatal; trajectory falls back on-the-fly
 
-    return {"matched_ply": matched_ply, "matched_sphere": matched_sphere}
+    folds = None
+    try:
+        Sm, Fm = _read_ply(matched_sphere)
+        folds = _count_folds(Sm, Fm)
+    except Exception:
+        pass  # informational only
+
+    return {"matched_ply": matched_ply, "matched_sphere": matched_sphere, "folds": folds}
 
 
 def compute_curvature(mesh_path: str, *, out_dir: str = None, progress=None) -> dict:
-    """Compute mean curvature and sulcal depth for a surface PLY mesh.
+    """Compute mean curvature and sulcal depth for a surface PLY mesh (matchmaker/meshgeometry.py).
 
-    Runs a single meshgeometry call:
-      -centre  +  -laplaceSmooth 0.5 5  (pre-smooth before measuring)
-      -curv  -oformat txt1             → per-vertex mean curvature
-      -icurv 20  -oformat txt1         → integrated curvature (sulcal depth, 20 diffusion steps)
+    Pre-smooths the centred mesh (Laplace 0.5 x 5), then writes the mean curvature and the
+    integrated curvature (sulcal depth, 20 diffusion steps), both normalised to [-1, 1].
 
     If ``out_dir`` is given, writes ``curv.txt.gz`` and ``sulc.txt.gz`` there;
     otherwise writes ``<base>.curv/sulc.txt.gz`` alongside the input (legacy).
@@ -357,64 +339,27 @@ def compute_curvature(mesh_path: str, *, out_dir: str = None, progress=None) -> 
     if not mesh_path.endswith(".ply"):
         raise ValueError("Input must be a .ply file")
 
-    meshgeometry = _find_bin("meshgeometry/meshgeometry_mac")
-
-    dir_     = os.path.dirname(mesh_path)
-    base     = os.path.splitext(os.path.basename(mesh_path))[0]
-    tmp_in   = os.path.join(dir_, f".{base}.mm_curv_in.ply")
-    tmp_ply  = os.path.join(dir_, f".{base}.mm_curv_tmp.ply")
-    curv_txt = os.path.join(dir_, f"{base}.curv.txt")
-    sulc_txt = os.path.join(dir_, f"{base}.sulc.txt")
-
-    # meshgeometry_mac's PLY reader (same vintage/bug as meshparam_mac, see
-    # spherize() above) hardcodes "read exactly 3 floats per vertex line". A
-    # PLY with extra per-vertex properties (e.g. VTK-exported meshes carrying
-    # nx,ny,nz normals) desyncs its reader from the first vertex onward,
-    # corrupting geometry and producing all-NaN curvature/sulcal-depth
-    # output. Write a position-and-topology-only PLY so meshgeometry always
-    # gets the 3-column format it expects.
-    v, f = igl.read_triangle_mesh(mesh_path)
-    igl.write_triangle_mesh(tmp_in, v, f)
-
     if out_dir is not None:
         os.makedirs(str(out_dir), exist_ok=True)
         curv_gz = os.path.join(str(out_dir), "curv.txt.gz")
         sulc_gz = os.path.join(str(out_dir), "sulc.txt.gz")
     else:
-        curv_gz = curv_txt + ".gz"
-        sulc_gz = sulc_txt + ".gz"
+        base = mesh_path[:-4]
+        curv_gz, sulc_gz = base + ".curv.txt.gz", base + ".sulc.txt.gz"
 
     def _emit(p):
         if progress:
             progress(p)
 
     _emit(0.05)
-    try:
-        r = sp.run(
-            [meshgeometry,
-             "-i", tmp_in,
-             "-centre",
-             "-o", tmp_ply,
-             "-laplaceSmooth", "0.5", "5",
-             "-curv", "-oformat", "txt1", "-o", curv_txt,
-             "-icurv", "20", "-oformat", "txt1", "-o", sulc_txt],
-            capture_output=True, text=True,
-        )
-        if r.returncode != 0:
-            raise RuntimeError(f"meshgeometry failed:\n{r.stderr or r.stdout}")
-        _emit(0.80)
-
-        for src, dst in [(curv_txt, curv_gz), (sulc_txt, sulc_gz)]:
-            with open(src, "rb") as f_in, gz.open(dst, "wb") as f_out:
-                f_out.write(f_in.read())
-        _emit(1.0)
-
-    finally:
-        for p in (tmp_in, tmp_ply, curv_txt, sulc_txt):
-            try:
-                os.unlink(p)
-            except FileNotFoundError:
-                pass
+    v, f = igl.read_triangle_mesh(mesh_path)
+    curv, sulc = curvature_maps(v, f)
+    _emit(0.80)
+    for data, dst in ((curv, curv_gz), (sulc, sulc_gz)):
+        with gz.open(dst, "wt") as fh:               # "txt1" format: header "n 1 3", one value per line
+            fh.write(f"{len(data)} 1 3\n")
+            fh.writelines(f"{x:f}\n" for x in data)
+    _emit(1.0)
 
     return {"curv_path": curv_gz, "sulc_path": sulc_gz}
 
@@ -557,6 +502,60 @@ def _invert_pair(rot_spheres, ref_id, mov_id, matches, project_root=None):
     return _sphere_retopo(Sit, Sii, Ssi, Vsi, Ft, Fi)
 
 
+class _Untangler:
+    """Post-hoc fold removal for the maps built along a trajectory chain.
+
+    A sphere ``S`` holds, for every vertex of a target topology, a position on subject
+    ``mov``'s sphere. After untangling ``S`` the matching native surface is corrected by the
+    change of the subject's native-surface lookup, V += native(S_new) - native(S_old), so
+    vertices that did not move keep exactly the standard result.
+    """
+
+    def __init__(self, rot_spheres, project_root, lam=100.0):
+        self.rot = rot_spheres
+        self.root = Path(project_root)
+        self.lam = lam
+        self.log = []
+        self._raw = {}
+
+    def _native(self, S, mov):
+        if mov not in self._raw:
+            self._raw[mov] = _read_ply(str(self.root / "data" / "raw" / "meshes" / mov / "mesh.ply"))[0]
+        Sm, Fm = self.rot[mov]
+        _, I, C, _ = igl.signed_distance(S.astype(np.float64), Sm.astype(np.float64), Fm)
+        f = Fm[I]
+        B = igl.barycentric_coordinates(C, *[Sm[f[:, k]].astype(np.float64) for k in range(3)])
+        return sum(self._raw[mov][f[:, k]].astype(np.float64) * B[:, k:k + 1] for k in range(3))
+
+    def sphere(self, S, F, tag):
+        S2, info = _untangle(S, F, lam=self.lam)
+        info["stage"] = tag
+        self.log.append(info)
+        if info["folds_before"]:
+            print(f"untangle {tag}: folds {info['folds_before']} -> {info['folds_after']}", flush=True)
+        return S if info["folds_before"] == 0 else S2.astype(np.float32)
+
+    def fix(self, S, V, F, mov, tag):
+        """Untangle sphere S and move the native surface V accordingly. Returns (S, V)."""
+        S2 = self.sphere(S, F, tag)
+        if S2 is S:
+            return S, V
+        V2 = V.astype(np.float64) + self._native(S2, mov) - self._native(S, mov)
+        return S2, V2.astype(np.float32)
+
+    def stage_match(self, match_dir, staging_root):
+        """Copy of a match dir (symlinks) whose surf.0.sphere.ply is untangled. Returns the
+        directory that now plays the role of ``matches_dir`` for that one match."""
+        sd = Path(staging_root) / Path(match_dir).name
+        sd.mkdir(parents=True, exist_ok=True)
+        for f in Path(match_dir).iterdir():
+            if f.name != "surf.0.sphere.ply" and not (sd / f.name).exists():
+                (sd / f.name).symlink_to(f.resolve())
+        S, F = _read_ply(str(Path(match_dir) / "surf.0.sphere.ply"))
+        igl.write_triangle_mesh(str(sd / "surf.0.sphere.ply"), self.sphere(S, F, f"A {sd.name}"), F)
+        return Path(staging_root)
+
+
 # ── run_trajectory phases ─────────────────────────────────────────────────────
 
 def _load_rotated_spheres(seq, anns_dir, dest_dir):
@@ -576,7 +575,8 @@ def _load_rotated_spheres(seq, anns_dir, dest_dir):
 
 
 def _smooth_pairwise_deformations(seq, matches_dir, dest_dir, rot_spheres, project_root,
-                                   mode, n_deformation_smooth, _emit=None):
+                                   mode, n_deformation_smooth, _emit=None, untangler=None,
+                                   staging_dir=None):
     """For each adjacent (ref, mov) pair in seq, get mov's matched surface/sphere in ref
     topology (inverting the match if only the reverse direction was computed), optionally
     smoothing the deformation field toward the ref surface. Writes {mov}_as_{ref}.ply/
@@ -596,8 +596,13 @@ def _smooth_pairwise_deformations(seq, matches_dir, dest_dir, rot_spheres, proje
         sph_ply = str(dest_dir / f"{mov}_as_{ref}.sphere.ply")
 
         if use_inverse:
-            V_inv, S_inv, F_inv = _invert_pair(rot_spheres, ref, mov, matches_dir,
+            inv_matches = matches_dir
+            if untangler:  # stage A: untangle the stored match before inverting it
+                inv_matches = untangler.stage_match(inv_dir, staging_dir)
+            V_inv, S_inv, F_inv = _invert_pair(rot_spheres, ref, mov, inv_matches,
                                                 project_root=project_root)
+            if untangler:  # stage B: inversion can create folds of its own
+                S_inv, V_inv = untangler.fix(S_inv, V_inv, F_inv, mov, f"B {mov}_as_{ref}")
             igl.write_triangle_mesh(dst_ply, V_inv, F_inv)
             igl.write_triangle_mesh(sph_ply, S_inv, F_inv)
             pair_plys[(mov, ref)]        = dst_ply
@@ -642,6 +647,13 @@ def _smooth_pairwise_deformations(seq, matches_dir, dest_dir, rot_spheres, proje
 
             pair_plys[(mov, ref)]        = dst_ply
             pair_sphere_plys[(mov, ref)] = str(m_dir / "surf.0.sphere.ply")
+            if untangler:  # stage B (forward match)
+                S_f, F_f = _read_ply(pair_sphere_plys[(mov, ref)])
+                V_f, _   = _read_ply(dst_ply)
+                S_f, V_f = untangler.fix(S_f, V_f, F_f, mov, f"B {mov}_as_{ref}")
+                igl.write_triangle_mesh(dst_ply, V_f, F_f)
+                igl.write_triangle_mesh(sph_ply, S_f, F_f)
+                pair_sphere_plys[(mov, ref)] = sph_ply
 
         if _emit:
             _emit(0.10 + 0.30 * (k + 1) / n_pairs)
@@ -649,7 +661,8 @@ def _smooth_pairwise_deformations(seq, matches_dir, dest_dir, rot_spheres, proje
     return pair_plys, pair_sphere_plys
 
 
-def _retopologize_chain(seq, dest_dir, rot_spheres, pair_plys, pair_sphere_plys, _emit=None):
+def _retopologize_chain(seq, dest_dir, rot_spheres, pair_plys, pair_sphere_plys, _emit=None,
+                        untangler=None):
     """Chain barycentric retopology maps so every subject in seq[1:] is expressed in
     seq[0]'s face topology. Writes {mov}_as_{seq[0]}.ply/.sphere.ply into dest_dir.
     Returns (ref_F, retopo) where retopo = {sid: V native-surface array}."""
@@ -667,6 +680,8 @@ def _retopologize_chain(seq, dest_dir, rot_spheres, pair_plys, pair_sphere_plys,
         Ssi, _  = _read_ply(pair_sphere_plys[(mov, ref)])
         Vsi, _  = _read_ply(pair_plys[(mov, ref)])
         V, S, Ft = _sphere_retopo(Sit, Sii, Ssi, Vsi, Ft, Fi)
+        if untangler:  # stage C: composition along the chain creates most folds
+            S, V = untangler.fix(S, V, Ft, mov, f"C {mov}_as_{seq[0]}")
         igl.write_triangle_mesh(str(dest_dir / f"{mov}_as_{seq[0]}.ply"),         V, Ft)
         igl.write_triangle_mesh(str(dest_dir / f"{mov}_as_{seq[0]}.sphere.ply"), S, Ft)
         retopo[mov] = V
@@ -779,6 +794,34 @@ def _write_trajectory_output(dest_dir, V_frames, ref_F, params):
     return {"trajectory_dir": str(dest_dir), "n_frames": len(centered_frames)}
 
 
+def _joint_frames(seq, root, dest, rot_spheres, ref_F, K, w_bar, progress=None):
+    """Joint fold-free optimisation starting from the (untangled) chain spheres already written
+    in ``dest``. Overwrites {sid}_as_{seq[0]}.sphere.ply/.ply with the optimised results.
+    Returns (V_frames youngest->oldest, energy terms)."""
+    from .trajectory_joint import optimise_joint
+
+    raw = {sid: _read_ply(str(root / "data" / "raw" / "meshes" / sid / "mesh.ply"))[0] for sid in seq}
+    for sid in seq:
+        if len(raw[sid]) != len(rot_spheres[sid][0]):
+            raise ValueError(f"{sid}: raw mesh and sphere have different vertex counts")
+    start = []
+    for sid in seq[1:]:
+        S, _ = _read_ply(str(dest / f"{sid}_as_{seq[0]}.sphere.ply"))
+        S = S.astype(np.float64)
+        start.append(S / np.linalg.norm(S, axis=1)[:, None])
+
+    sph, frames, terms = optimise_joint(
+        [rot_spheres[s][0] for s in seq], [rot_spheres[s][1] for s in seq],
+        [raw[s] for s in seq], raw[seq[0]].astype(np.float64),
+        K=K, w_bar=w_bar, start=start, progress=progress,
+    )
+    for sid, S, V in zip(seq[1:], sph, frames[1:]):
+        igl.write_triangle_mesh(str(dest / f"{sid}_as_{seq[0]}.sphere.ply"), S.astype(np.float32), ref_F)
+        igl.write_triangle_mesh(str(dest / f"{sid}_as_{seq[0]}.ply"), V.astype(np.float32), ref_F)
+    V_frames = [V.astype(np.float32) for V in reversed(frames[1:])] + [frames[0].astype(np.float32)]
+    return V_frames, terms
+
+
 # ── run_trajectory ────────────────────────────────────────────────────────────
 
 def run_trajectory(
@@ -789,13 +832,20 @@ def run_trajectory(
     n_trajectory_smooth=1,
     n_spatial_smooth=1,
     lambda_spatial=0.005,
+    untangle=True,
+    joint_K=300,
+    joint_w_bar=0.01,
     progress=None,
 ) -> dict:
     """Build a developmental trajectory from a sequence of matched subjects.
 
     seq        — ordered list of subject IDs, oldest first (seq[0] is the reference topology).
     out_dir    — destination directory; created if absent.
-    mode       — 'raw' (no smoothing) or 'smooth' (deformation + temporal + spatial smoothing).
+    mode       — 'raw' (no smoothing), 'smooth' (deformation + temporal + spatial smoothing)
+                 or 'joint' (fold-free joint optimisation of all frames, see trajectory_joint.py).
+    untangle   — remove folded triangles from every map of the chain (inversion, composition);
+                 also the starting point of mode 'joint'. Forced on for 'joint'.
+    joint_K, joint_w_bar — eigenvector count and barrier weight of the joint optimisation.
 
     Outputs:
       {out_dir}/{sid}.sphere.ply              — rotation-applied annotation spheres
@@ -818,21 +868,42 @@ def run_trajectory(
             progress(p)
 
     # rough progress milestones: spheres (10%), deform (40%), retopo (70%), frames (90%), done (100%)
+    import shutil as _shutil
+    import tempfile as _tempfile
+
+    joint = mode == "joint"
+    untangle = untangle or joint
+    chain_mode = "raw" if joint else mode
     rot_spheres = _load_rotated_spheres(seq, anns, dest)
     _emit(0.10)
 
-    pair_plys, pair_sphere_plys = _smooth_pairwise_deformations(
-        seq, matches, dest, rot_spheres, str(root), mode, n_deformation_smooth, _emit=_emit,
-    )
+    untangler = _Untangler(rot_spheres, root) if untangle else None
+    staging = _tempfile.mkdtemp(prefix="mm_staged_matches_") if untangle else None
+    try:
+        pair_plys, pair_sphere_plys = _smooth_pairwise_deformations(
+            seq, matches, dest, rot_spheres, str(root), chain_mode, n_deformation_smooth,
+            _emit=_emit, untangler=untangler, staging_dir=staging,
+        )
 
-    ref_F, retopo = _retopologize_chain(
-        seq, dest, rot_spheres, pair_plys, pair_sphere_plys, _emit=_emit,
-    )
+        ref_F, retopo = _retopologize_chain(
+            seq, dest, rot_spheres, pair_plys, pair_sphere_plys, _emit=_emit,
+            untangler=untangler,
+        )
+    finally:
+        if staging:
+            _shutil.rmtree(staging, ignore_errors=True)
 
     V_frames = _build_frame_list(seq, matches, str(root), rot_spheres, retopo)
-    V_frames = _smooth_trajectory_frames(
-        V_frames, ref_F, mode, do_icp, n_trajectory_smooth, n_spatial_smooth, lambda_spatial,
-    )
+    joint_terms = None
+    if joint:
+        V_frames, joint_terms = _joint_frames(
+            seq, root, dest, rot_spheres, ref_F, joint_K, joint_w_bar,
+            progress=lambda p: _emit(0.40 + 0.50 * p),
+        )
+    else:
+        V_frames = _smooth_trajectory_frames(
+            V_frames, ref_F, mode, do_icp, n_trajectory_smooth, n_spatial_smooth, lambda_spatial,
+        )
     _emit(0.90)
 
     params = {
@@ -843,7 +914,14 @@ def run_trajectory(
         "n_trajectory_smooth": n_trajectory_smooth,
         "n_spatial_smooth": n_spatial_smooth,
         "lambda_spatial": lambda_spatial,
+        "untangle": untangle,
+        "folds_per_frame": [_count_folds(_read_ply(str(dest / f"{sid}_as_{seq[0]}.sphere.ply"))[0], ref_F)
+                            for sid in seq[1:]],
     }
+    if untangler is not None:
+        params["untangle_log"] = untangler.log
+    if joint:
+        params.update({"joint_K": joint_K, "joint_w_bar": joint_w_bar, "joint_terms": joint_terms})
     result = _write_trajectory_output(dest, V_frames, ref_F, params)
     _emit(1.0)
 
