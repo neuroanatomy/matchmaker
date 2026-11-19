@@ -19,6 +19,9 @@ dependencies = [
 matchmaker = "matchmaker.cli:main"
 matchmaker-match = "matchmaker.cli_match:main"
 matchmaker-trajectory = "matchmaker.cli_trajectory:main"
+matchmaker-sulci-to-lines = "matchmaker.helpers.sulci_lines:main_sulci_to_lines"
+matchmaker-lines-to-sulci = "matchmaker.helpers.sulci_lines:main_lines_to_sulci"
+matchmaker-remesh = "matchmaker.helpers.remesh:main"
 
 [tool.setuptools.packages.find]
 where = ["."]
