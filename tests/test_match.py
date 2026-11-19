@@ -9,11 +9,11 @@ import pytest
 import igl
 import numpy as np
 
-PROJ    = "/Volumes/T7/Documents/2026_06MatchMaker/data/external/project"
-F02_PLY = f"{PROJ}/data/raw/meshes/F02_P0/mesh.ply"
-F06_PLY = f"{PROJ}/data/raw/meshes/F06_P4/mesh.ply"
-F02_ANN = f"{PROJ}/data/derived/annotations/F02_P0"
-F06_ANN = f"{PROJ}/data/derived/annotations/F06_P4"
+PROJ    = str(Path(__file__).resolve().parent / "data" / "project")
+P0_PLY = f"{PROJ}/data/raw/meshes/p0/mesh.ply"
+P4_PLY = f"{PROJ}/data/raw/meshes/p4/mesh.ply"
+P0_ANN = f"{PROJ}/data/derived/annotations/p0"
+P4_ANN = f"{PROJ}/data/derived/annotations/p4"
 
 
 # ---------------------------------------------------------------------------
@@ -74,15 +74,15 @@ def test_match_endpoint_returns_job(client, tmp_path):
     out_dir = str(tmp_path / "match_out")
 
     # Use e2.sphere.ply as a stand-in for morph.sphere.ply (valid PLY exists)
-    morph_path = f"{F02_ANN}/sphere.ply"
+    morph_path = f"{P0_ANN}/sphere.ply"
 
     payload = {
-        "ref_ply":      F02_PLY,
-        "ref_sphere":   f"{F02_ANN}/sphere.ply",
-        "ref_rot":      f"{F02_ANN}/rotation.txt",
-        "mov_ply":      F06_PLY,
-        "mov_sphere":   f"{F06_ANN}/sphere.ply",
-        "mov_rot":      f"{F06_ANN}/rotation.txt",
+        "ref_ply":      P0_PLY,
+        "ref_sphere":   f"{P0_ANN}/sphere.ply",
+        "ref_rot":      f"{P0_ANN}/rotation.txt",
+        "mov_ply":      P4_PLY,
+        "mov_sphere":   f"{P4_ANN}/sphere.ply",
+        "mov_rot":      f"{P4_ANN}/rotation.txt",
         "morph_sphere": morph_path,
         "out_dir":      out_dir,
         "k":            20,
@@ -113,11 +113,11 @@ def test_match_endpoint_returns_job(client, tmp_path):
 def test_match_rejects_out_of_range_k(client, tmp_path):
     out_dir = str(tmp_path / "match_out")
     payload = {
-        "ref_ply":      F02_PLY,
-        "ref_sphere":   f"{F02_ANN}/sphere.ply",
-        "mov_ply":      F06_PLY,
-        "mov_sphere":   f"{F06_ANN}/sphere.ply",
-        "morph_sphere": f"{F02_ANN}/sphere.ply",
+        "ref_ply":      P0_PLY,
+        "ref_sphere":   f"{P0_ANN}/sphere.ply",
+        "mov_ply":      P4_PLY,
+        "mov_sphere":   f"{P4_ANN}/sphere.ply",
+        "morph_sphere": f"{P0_ANN}/sphere.ply",
         "out_dir":      out_dir,
         "k":            99999,
     }
@@ -132,11 +132,11 @@ def test_match_rejects_out_of_range_k(client, tmp_path):
 def test_match_rejects_non_integer_nsteps(client, tmp_path):
     out_dir = str(tmp_path / "match_out")
     payload = {
-        "ref_ply":      F02_PLY,
-        "ref_sphere":   f"{F02_ANN}/sphere.ply",
-        "mov_ply":      F06_PLY,
-        "mov_sphere":   f"{F06_ANN}/sphere.ply",
-        "morph_sphere": f"{F02_ANN}/sphere.ply",
+        "ref_ply":      P0_PLY,
+        "ref_sphere":   f"{P0_ANN}/sphere.ply",
+        "mov_ply":      P4_PLY,
+        "mov_sphere":   f"{P4_ANN}/sphere.ply",
+        "morph_sphere": f"{P0_ANN}/sphere.ply",
         "out_dir":      out_dir,
         "nsteps":       "abc",
     }
@@ -168,7 +168,7 @@ def test_list_matches_no_project_root(client):
 
 
 def test_list_matches_structure(client, tmp_path):
-    match_dir = tmp_path / "data" / "derived" / "matches" / "F06_P4_as_F02_P0"
+    match_dir = tmp_path / "data" / "derived" / "matches" / "p4_as_p0"
     match_dir.mkdir(parents=True)
     (match_dir / "morph.sphere.ply").write_bytes(b"PLY")
 
@@ -177,16 +177,16 @@ def test_list_matches_structure(client, tmp_path):
     data = resp.get_json()
     assert len(data) == 1
     m = data[0]
-    assert m["name"] == "F06_P4_as_F02_P0"
-    assert m["mov_id"] == "F06_P4"
-    assert m["ref_id"] == "F02_P0"
+    assert m["name"] == "p4_as_p0"
+    assert m["mov_id"] == "p4"
+    assert m["ref_id"] == "p0"
     assert m["has_morph"] is True
     assert m["has_match"] is False
     assert m["dir"] == str(match_dir)
 
 
 def test_list_matches_complete(client, tmp_path):
-    match_dir = tmp_path / "data" / "derived" / "matches" / "F10_P8_as_F02_P0"
+    match_dir = tmp_path / "data" / "derived" / "matches" / "p8_as_p0"
     match_dir.mkdir(parents=True)
     (match_dir / "morph.sphere.ply").write_bytes(b"PLY")
     (match_dir / "surf.0.ply").write_bytes(b"PLY")
@@ -197,9 +197,9 @@ def test_list_matches_complete(client, tmp_path):
 
 
 def test_list_matches_reads_params(client, tmp_path):
-    match_dir = tmp_path / "data" / "derived" / "matches" / "F06_P4_as_F02_P0"
+    match_dir = tmp_path / "data" / "derived" / "matches" / "p4_as_p0"
     match_dir.mkdir(parents=True)
-    params = {"ref_id": "F02_P0", "mov_id": "F06_P4", "match": {"k": 50}}
+    params = {"ref_id": "p0", "mov_id": "p4", "match": {"k": 50}}
     (match_dir / "params.json").write_text(json.dumps(params))
 
     resp = client.get(f"/api/matches?project_root={tmp_path}")
@@ -212,7 +212,7 @@ def test_list_matches_reads_params(client, tmp_path):
 # ---------------------------------------------------------------------------
 
 def test_delete_match_endpoint(client, tmp_path):
-    match_dir = tmp_path / "data" / "derived" / "matches" / "F06_P4_as_F02_P0"
+    match_dir = tmp_path / "data" / "derived" / "matches" / "p4_as_p0"
     match_dir.mkdir(parents=True)
     (match_dir / "surf.0.ply").write_bytes(b"PLY")
 
@@ -255,7 +255,7 @@ def test_match_creates_output_files(client, tmp_path):
     # Save morph sphere (stand-in initial guess; must share ref's topology,
     # since matchmesh2/4 morph the ref sphere — see docs/20.checkpoint-16.md)
     morph_path = str(tmp_path / "morph.sphere.ply")
-    V, F = igl.read_triangle_mesh(f"{F02_ANN}/sphere.ply")
+    V, F = igl.read_triangle_mesh(f"{P0_ANN}/sphere.ply")
     verts_flat = V.flatten().tolist()
     faces_flat = F.flatten().tolist()
 
@@ -268,12 +268,12 @@ def test_match_creates_output_files(client, tmp_path):
 
     out_dir = str(tmp_path / "match_out")
     payload = {
-        "ref_ply":      F02_PLY,
-        "ref_sphere":   f"{F02_ANN}/sphere.ply",
-        "ref_rot":      f"{F02_ANN}/rotation.txt",
-        "mov_ply":      F06_PLY,
-        "mov_sphere":   f"{F06_ANN}/sphere.ply",
-        "mov_rot":      f"{F06_ANN}/rotation.txt",
+        "ref_ply":      P0_PLY,
+        "ref_sphere":   f"{P0_ANN}/sphere.ply",
+        "ref_rot":      f"{P0_ANN}/rotation.txt",
+        "mov_ply":      P4_PLY,
+        "mov_sphere":   f"{P4_ANN}/sphere.ply",
+        "mov_rot":      f"{P4_ANN}/rotation.txt",
         "morph_sphere": morph_path,
         "out_dir":      out_dir,
         "k":            20,
@@ -421,11 +421,11 @@ def test_api_config_returns_data_root(client, tmp_path):
 # ---------------------------------------------------------------------------
 
 def test_api_mesh_raw_returns_vertices_faces(client):
-    resp = client.get(f"/api/mesh_raw?path={F02_PLY}")
+    resp = client.get(f"/api/mesh_raw?path={P0_PLY}")
     assert resp.status_code == 200
     body = resp.get_json()
 
-    V, F = igl.read_triangle_mesh(F02_PLY)
+    V, F = igl.read_triangle_mesh(P0_PLY)
     assert len(body["vertices"]) == V.shape[0]
     assert len(body["faces"]) == F.shape[0]
     assert len(body["vertices"][0]) == 3
@@ -445,15 +445,15 @@ def test_api_mesh_raw_rejects_non_ply(client, tmp_path):
 
 def test_api_companions_finds_sibling_files(client):
     resp = client.get(
-        f"/api/companions?path={F02_PLY}&project_root={PROJ}&subject_id=F02_P0"
+        f"/api/companions?path={P0_PLY}&project_root={PROJ}&subject_id=p0"
     )
     assert resp.status_code == 200
     body = resp.get_json()
-    assert body["sphere"] == f"{F02_ANN}/sphere.ply"
-    assert body["sulc"] == f"{F02_ANN}/sulc.txt.gz"
-    assert body["curv"] == f"{F02_ANN}/curv.txt.gz"
-    assert body["sulci_json"] == f"{F02_ANN}/sulci.json"
-    assert body["rotation_txt"] == f"{F02_ANN}/rotation.txt"
+    assert body["sphere"] == f"{P0_ANN}/sphere.ply"
+    assert body["sulc"] == f"{P0_ANN}/sulc.txt.gz"
+    assert body["curv"] == f"{P0_ANN}/curv.txt.gz"
+    assert body["sulci_json"] == f"{P0_ANN}/sulci.json"
+    assert body["rotation_txt"] == f"{P0_ANN}/rotation.txt"
 
 
 def test_api_companions_missing_returns_none(client, tmp_path):
@@ -472,7 +472,7 @@ def test_api_companions_missing_returns_none(client, tmp_path):
 
 def test_api_scalar_returns_float_list(client):
     import gzip as _gzip
-    sulc_path = f"{F02_ANN}/sulc.txt.gz"
+    sulc_path = f"{P0_ANN}/sulc.txt.gz"
     with _gzip.open(sulc_path, "rt") as f:
         lines = f.read().strip().splitlines()
     expected_len = len(lines) - 1  # first line is a "nVertices 1 3" header

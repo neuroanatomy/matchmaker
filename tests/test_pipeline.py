@@ -4,6 +4,7 @@ spherize(), compute_curvature(), euler_characteristic().
 """
 import gzip
 import os
+from pathlib import Path
 
 import igl
 import numpy as np
@@ -15,8 +16,8 @@ from matchmaker.pipeline import (
     spherize,
 )
 
-PROJ = "/Volumes/T7/Documents/2026_06MatchMaker/data/external/project"
-F02_PLY = f"{PROJ}/data/raw/meshes/F02_P0/mesh.ply"
+PROJ = str(Path(__file__).resolve().parent / "data" / "project")
+P0_PLY = f"{PROJ}/data/raw/meshes/p0/mesh.ply"
 
 
 def _icosphere_VF():
@@ -45,14 +46,14 @@ def test_euler_characteristic_known_sphere():
 
 def test_euler_characteristic_test_project_mesh():
     """The bundled test mesh is also genus-0 (spherize requires this)."""
-    _, F = igl.read_triangle_mesh(F02_PLY)
+    _, F = igl.read_triangle_mesh(P0_PLY)
     assert euler_characteristic(F) == 2
 
 
 @pytest.mark.slow
 def test_spherize_produces_sphere_topology(tmp_path):
     out_dir = str(tmp_path / "spherize_out")
-    result = spherize(F02_PLY, out_dir=out_dir)
+    result = spherize(P0_PLY, out_dir=out_dir)
 
     assert result["euler"] == 2
     assert os.path.exists(result["sphere_path"])
@@ -66,13 +67,13 @@ def test_spherize_produces_sphere_topology(tmp_path):
 @pytest.mark.slow
 def test_compute_curvature_output_shapes(tmp_path):
     """sulc/curv output vertex count must match the input mesh's vertex count."""
-    V_in, _ = igl.read_triangle_mesh(F02_PLY)
+    V_in, _ = igl.read_triangle_mesh(P0_PLY)
     n_expected = V_in.shape[0]
 
     # out_dir keeps output out of the repo's real test-data directory (legacy
     # no-out_dir mode would otherwise write curv/sulc .txt.gz next to mesh.ply).
     out_dir = str(tmp_path / "curvature_out")
-    result = compute_curvature(F02_PLY, out_dir=out_dir)
+    result = compute_curvature(P0_PLY, out_dir=out_dir)
 
     with gzip.open(result["curv_path"], "rt") as f:
         curv_lines = f.read().strip().splitlines()

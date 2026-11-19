@@ -1,9 +1,10 @@
 """Tests for trajectory endpoints and pipeline."""
 import json
 import os
+from pathlib import Path
 import pytest
 
-PROJ = "/Volumes/T7/Documents/2026_06MatchMaker/data/external/project"
+PROJ = str(Path(__file__).resolve().parent / "data" / "project")
 MATCH_DIR = os.path.join(PROJ, "data", "derived", "matches")
 
 
@@ -214,9 +215,10 @@ def test_run_trajectory_raw(tmp_path):
 
 
 @pytest.mark.skipif(not _has_test_match(), reason="no completed match in test project data")
-def test_refactor_output_unchanged(tmp_path):
-    """Golden-output check: run_trajectory() output must be byte-identical
-    (vertex arrays) across the pipeline.py decomposition refactor (docs/29 Phase 4)."""
+def test_trajectory_golden_frame0(tmp_path):
+    """Golden-output check: frame 0 of run_trajectory() on the test project must not change.
+    Regenerate fixtures/trajectory_golden_frame0.npy (see tests/data/README.md) only when a change
+    to the algorithm or to the test project is intended."""
     import numpy as np
     import igl
     from matchmaker.pipeline import run_trajectory
@@ -256,12 +258,16 @@ def test_run_trajectory_creates_rotated_spheres(tmp_path):
 
 
 @pytest.mark.skipif(not _has_test_match(), reason="no completed match in test project data")
-def test_post_trajectory_submits_job(client):
+def test_post_trajectory_submits_job(tmp_path):
     """POST /api/trajectory with valid pair submits a job and returns job_id."""
+    import shutil
+    import time
     from matchmaker.server import create_app
 
-    # Use a client rooted at the test project's parent
-    app = create_app(str(os.path.dirname(PROJ)))
+    # The job writes its output into <project>/data/derived/trajectories: work on a copy.
+    proj = tmp_path / "project"
+    shutil.copytree(PROJ, proj)
+    app = create_app(str(tmp_path))
     app.config["TESTING"] = True
     tc = app.test_client()
 
@@ -269,12 +275,20 @@ def test_post_trajectory_submits_job(client):
     ref, mov = pair
 
     r = tc.post("/api/trajectory",
-                json={"project_root": PROJ, "seq": [ref, mov], "mode": "raw"},
+                json={"project_root": str(proj), "seq": [ref, mov], "mode": "raw"},
                 content_type="application/json")
     assert r.status_code == 200
     body = r.get_json()
     assert "job_id" in body
     assert "out_dir" in body
+
+    for _ in range(120):                       # let the job finish before the temp dir goes away
+        job = tc.get(f"/api/jobs/{body['job_id']}").get_json()
+        if job["status"] in ("done", "error"):
+            break
+        time.sleep(0.5)
+    assert job["status"] == "done", job
+    assert (Path(body["out_dir"]) / "trajectory" / "0.ply").exists()
 
 
 def _has_test_match_with_ref_surf():

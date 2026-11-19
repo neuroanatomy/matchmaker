@@ -13,17 +13,25 @@ import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import fs from 'node:fs';
+import os from 'node:os';
 import puppeteer from 'puppeteer';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.join(__dirname, '..');
 
+// The suite writes into the project (matches, trajectories, sphere files), so it runs on a throw-away
+// copy of tests/data that mirrors the repo path (the UI's quick-load pills are relative to the data root).
+const TEST_ROOT = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mm-e2e-')));   // realpath: /var -> /private/var on macOS
+fs.cpSync(path.join(PROJECT_ROOT, 'tests', 'data'), path.join(TEST_ROOT, 'tests', 'data'), { recursive: true });
+const TEST_PROJECT = path.join(TEST_ROOT, 'tests', 'data', 'project');
+
 const PORT = 5099;
 const BASE_URL = `http://localhost:${PORT}`;
 
 // Path to the test mesh (relative to project root)
-const MESH_REL_PATH = 'data/external/project/data/raw/meshes/F02_P0/mesh.ply';
-const MESH_ABS_PATH = path.join(PROJECT_ROOT, MESH_REL_PATH);
+const MESH_REL_PATH = 'tests/data/project/data/raw/meshes/p0/mesh.ply';
+const MESH_ABS_PATH = path.join(TEST_ROOT, MESH_REL_PATH);
 
 // Background colour of the 3D viewer (#1a1a2e)
 const BG = { r: 26, g: 26, b: 46 };
@@ -43,7 +51,7 @@ function startServer() {
         const env = {
             ...process.env,
             MATCHMAKER_PORT: String(PORT),
-            MATCHMAKER_ROOT: PROJECT_ROOT,
+            MATCHMAKER_ROOT: TEST_ROOT,
         };
         const proc = spawn(pythonBin, ['-m', 'matchmaker'], {
             cwd: PROJECT_ROOT,
@@ -147,6 +155,7 @@ before(async () => {
 after(async () => {
     await browser?.close();
     server?.kill();
+    fs.rmSync(TEST_ROOT, { recursive: true, force: true });
 });
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
@@ -166,7 +175,7 @@ test('connection badge shows connected', async () => {
 
 test('/api/files lists the test mesh', async () => {
     const res = await fetch(`${BASE_URL}/api/files?dir=${encodeURIComponent(
-        path.join(PROJECT_ROOT, 'data/external/project/data/raw/meshes/F02_P0')
+        path.join(TEST_PROJECT, 'data/raw/meshes/p0')
     )}`);
     const entries = await res.json();
     const names = entries.map(e => e.name);
@@ -270,7 +279,7 @@ test('FileBrowser.start: reopens the remembered folder, falls back to the root i
         const gone    = await run(root + '/__does_not_exist__');
         const nothing = await run(null);
         return { ok, gone, nothing, sub, root };
-    }, path.resolve(__dirname, '..'));
+    }, TEST_ROOT);
     assert.equal(res.ok.kept, res.sub, 'existing remembered folder should be opened and kept');
     assert.equal(res.ok.crumb, 'MatchMaker/tests'.replace('MatchMaker', res.root.split('/').pop()) );
     assert.equal(res.gone.kept, res.root, 'vanished folder: falls back to the root and remembers it');
@@ -280,24 +289,24 @@ test('FileBrowser.start: reopens the remembered folder, falls back to the root i
 // ── Align step — rotation slider tests ───────────────────────────────────────
 //
 // These tests share sequential state:
-//   1. Quick-load F02_P0 (step 1)  →  companions auto-discovered (sphere, sulc, rotation.txt)
+//   1. Quick-load p0 (step 1)  →  companions auto-discovered (sphere, sulc, rotation.txt)
 //   2. Navigate to step 3           →  StereoView created, sliders rendered
 //   3. Interact with sliders / drag →  verify render + sync
 
-test('Align: rotation sliders appear after F02_P0 quick-load + step 3', async () => {
+test('Align: rotation sliders appear after p0 quick-load + step 3', async () => {
     // Navigate to step 1 first so we start clean
     await page.click('[data-step="1"]');
 
-    // Click the "F02_P0" quick-load pill
+    // Click the "p0" quick-load pill
     const pills = await page.$$('.pill-btn');
     const f02btn = await (async () => {
         for (const btn of pills) {
             const txt = await btn.evaluate(el => el.textContent.trim());
-            if (txt === 'F02_P0') return btn;
+            if (txt === 'p0') return btn;
         }
         return null;
     })();
-    assert.ok(f02btn, 'F02_P0 quick-load button should be present');
+    assert.ok(f02btn, 'p0 quick-load button should be present');
     await f02btn.click();
 
     // Wait for companions to arrive (sphere companion makes "sphere.ply" appear in panel)
@@ -437,18 +446,18 @@ test('TC-L01: loading a mesh adds it to the subject roster', async () => {
     await page.click('[data-step="1"]');
     await new Promise(r => setTimeout(r, 300));
 
-    await clickPill(page, 'F02_P0');
+    await clickPill(page, 'p0');
     await waitForStatus(page, 'mesh.ply loaded');
     await new Promise(r => setTimeout(r, 500));
 
     // Subject row must appear in roster
-    const rowExists = await page.$('[data-subject-id="F02_P0"]').then(el => !!el);
-    assert.ok(rowExists, '.subject-row for F02_P0 should appear after load');
+    const rowExists = await page.$('[data-subject-id="p0"]').then(el => !!el);
+    assert.ok(rowExists, '.subject-row for p0 should appear after load');
 
     // The loaded row should be marked active
-    const isActive = await page.$eval('[data-subject-id="F02_P0"]',
+    const isActive = await page.$eval('[data-subject-id="p0"]',
         el => el.classList.contains('active'));
-    assert.ok(isActive, 'F02_P0 row should be active after load');
+    assert.ok(isActive, 'p0 row should be active after load');
 
     // Mesh must be visible
     const nonBg = await countNonBgPixelsMain(page);
@@ -456,8 +465,8 @@ test('TC-L01: loading a mesh adds it to the subject roster', async () => {
 });
 
 test('TC-L02: loading a second mesh appends it to the roster', async () => {
-    // Precondition: F02_P0 loaded (TC-L01)
-    await clickPill(page, 'F06_P4');
+    // Precondition: p0 loaded (TC-L01)
+    await clickPill(page, 'p4');
     await waitForStatus(page, 'mesh.ply loaded');
     await new Promise(r => setTimeout(r, 500));
 
@@ -465,43 +474,43 @@ test('TC-L02: loading a second mesh appends it to the roster', async () => {
     const rowCount = await page.$$eval('.subject-row', rows => rows.length);
     assert.ok(rowCount >= 2, `Roster should have at least 2 rows, got ${rowCount}`);
 
-    const f06Exists = await page.$('[data-subject-id="F06_P4"]').then(el => !!el);
-    assert.ok(f06Exists, 'F06_P4 row should appear in roster after load');
+    const f06Exists = await page.$('[data-subject-id="p4"]').then(el => !!el);
+    assert.ok(f06Exists, 'p4 row should appear in roster after load');
 
-    // F06_P4 is now the active/viewed subject
+    // p4 is now the active/viewed subject
     const nonBg = await countNonBgPixelsMain(page);
-    assert.ok(nonBg > 0, `Viewer should show F06_P4 mesh, got ${nonBg}/25`);
+    assert.ok(nonBg > 0, `Viewer should show p4 mesh, got ${nonBg}/25`);
 });
 
 test('TC-L03: clicking a subject row switches the active subject and updates the viewer', async () => {
-    // Precondition: F02_P0 and F06_P4 loaded; F06_P4 currently viewed
+    // Precondition: p0 and p4 loaded; p4 currently viewed
 
-    // Switch to F02_P0
-    await clickSubjectRow(page, 'F02_P0');
+    // Switch to p0
+    await clickSubjectRow(page, 'p0');
     await new Promise(r => setTimeout(r, 800));
 
-    let isActive = await page.$eval('[data-subject-id="F02_P0"]',
+    let isActive = await page.$eval('[data-subject-id="p0"]',
         el => el.classList.contains('active'));
-    assert.ok(isActive, 'F02_P0 row should be active after click');
+    assert.ok(isActive, 'p0 row should be active after click');
 
     let nonBg = await countNonBgPixelsMain(page);
-    assert.ok(nonBg > 0, `Viewer should show F02_P0 mesh after row click, got ${nonBg}/25`);
+    assert.ok(nonBg > 0, `Viewer should show p0 mesh after row click, got ${nonBg}/25`);
 
-    // Switch to F06_P4
-    await clickSubjectRow(page, 'F06_P4');
+    // Switch to p4
+    await clickSubjectRow(page, 'p4');
     await new Promise(r => setTimeout(r, 800));
 
-    isActive = await page.$eval('[data-subject-id="F06_P4"]',
+    isActive = await page.$eval('[data-subject-id="p4"]',
         el => el.classList.contains('active'));
-    assert.ok(isActive, 'F06_P4 row should be active after click');
+    assert.ok(isActive, 'p4 row should be active after click');
 
     nonBg = await countNonBgPixelsMain(page);
-    assert.ok(nonBg > 0, `Viewer should show F06_P4 mesh after row click, got ${nonBg}/25`);
+    assert.ok(nonBg > 0, `Viewer should show p4 mesh after row click, got ${nonBg}/25`);
 });
 
 test('TC-L04: subject row click preserves camera; geometry-type change resets it', async () => {
-    // Start on F02_P0
-    await clickSubjectRow(page, 'F02_P0');
+    // Start on p0
+    await clickSubjectRow(page, 'p0');
     await new Promise(r => setTimeout(r, 800));
 
     // Set a known non-default camera position
@@ -510,12 +519,12 @@ test('TC-L04: subject row click preserves camera; geometry-type change resets it
         window._viewer.controls.update();
     });
 
-    // Switch to F06_P4 (preserveOrientation: true → camera must NOT reset)
-    await clickSubjectRow(page, 'F06_P4');
+    // Switch to p4 (preserveOrientation: true → camera must NOT reset)
+    await clickSubjectRow(page, 'p4');
     await new Promise(r => setTimeout(r, 800));
 
-    // Switch back to F02_P0 (preserveOrientation: true → camera must NOT reset)
-    await clickSubjectRow(page, 'F02_P0');
+    // Switch back to p0 (preserveOrientation: true → camera must NOT reset)
+    await clickSubjectRow(page, 'p0');
     await new Promise(r => setTimeout(r, 800));
 
     const camZ = await page.evaluate(() => window._viewer.camera.position.z);
@@ -542,8 +551,8 @@ test('TC-L04: subject row click preserves camera; geometry-type change resets it
 });
 
 test('TC-L05: texture toggle preserves camera orientation', async () => {
-    // Start on F02_P0 with native mesh (camera already at default after TC-L04 geometry switch)
-    await clickSubjectRow(page, 'F02_P0');
+    // Start on p0 with native mesh (camera already at default after TC-L04 geometry switch)
+    await clickSubjectRow(page, 'p0');
     await new Promise(r => setTimeout(r, 500));
 
     // Ensure native mesh is shown (click it if sphere is currently active)
@@ -600,8 +609,8 @@ test('TC-L05: texture toggle preserves camera orientation', async () => {
 });
 
 test('TC-L06: clicking already-active geometry type does not reload or reset camera', async () => {
-    // Start on F02_P0 with native mesh active
-    await clickSubjectRow(page, 'F02_P0');
+    // Start on p0 with native mesh active
+    await clickSubjectRow(page, 'p0');
     await new Promise(r => setTimeout(r, 500));
 
     // Click native mesh to ensure it's active
@@ -632,16 +641,16 @@ test('TC-L06: clicking already-active geometry type does not reload or reset cam
 });
 
 test('TC-L07: loading a new subject resets companion state and camera', async () => {
-    // Precondition: F02_P0 and F06_P4 loaded; F02_P0 currently active/viewed
+    // Precondition: p0 and p4 loaded; p0 currently active/viewed
 
-    // Ensure F02_P0 is viewed so sphere companion is visible in panel
-    await clickSubjectRow(page, 'F02_P0');
+    // Ensure p0 is viewed so sphere companion is visible in panel
+    await clickSubjectRow(page, 'p0');
     await new Promise(r => setTimeout(r, 400));
 
     const hasSphere = await page.evaluate(() =>
         [...document.querySelectorAll('.sph-item')]
             .some(el => el.textContent.includes('sphere.ply')));
-    assert.ok(hasSphere, 'F02_P0 should have sphere companion in panel before new load');
+    assert.ok(hasSphere, 'p0 should have sphere companion in panel before new load');
 
     // Set a non-default camera position (distinguishable from default [0,0,3])
     await page.evaluate(() => {
@@ -649,8 +658,8 @@ test('TC-L07: loading a new subject resets companion state and camera', async ()
         window._viewer.controls.update();
     });
 
-    // Load F10_P8 — new subject; camera must reset
-    await clickPill(page, 'F10_P8');
+    // Load p8 — new subject; camera must reset
+    await clickPill(page, 'p8');
     await waitForStatus(page, 'mesh.ply loaded');
     await new Promise(r => setTimeout(r, 800));
 
@@ -665,9 +674,9 @@ test('TC-L07: loading a new subject resets companion state and camera', async ()
     assert.ok(Math.abs(camPos.x) < 1,
         `Camera x should reset to ~0 on new subject load, got ${camPos.x.toFixed(3)}`);
 
-    // F10_P8 row must appear in roster
-    const f10Exists = await page.$('[data-subject-id="F10_P8"]').then(el => !!el);
-    assert.ok(f10Exists, 'F10_P8 row should appear in roster after load');
+    // p8 row must appear in roster
+    const f10Exists = await page.$('[data-subject-id="p8"]').then(el => !!el);
+    assert.ok(f10Exists, 'p8 row should appear in roster after load');
 
     // New mesh visible
     const nonBg = await countNonBgPixelsMain(page);
@@ -680,7 +689,7 @@ test('TC-L08: loading three subjects shows three roster rows', async () => {
     await page.click('[data-step="1"]');
     await new Promise(r => setTimeout(r, 300));
 
-    for (const label of ['F02_P0', 'F06_P4', 'F10_P8']) {
+    for (const label of ['p0', 'p4', 'p8']) {
         await clickPill(page, label);
         await waitForStatus(page, 'mesh.ply loaded');
         await new Promise(r => setTimeout(r, 400));
@@ -689,7 +698,7 @@ test('TC-L08: loading three subjects shows three roster rows', async () => {
     const rowCount = await page.$$eval('.subject-row', rows => rows.length);
     assert.equal(rowCount, 3, `Expected 3 roster rows, got ${rowCount}`);
 
-    for (const id of ['F02_P0', 'F06_P4', 'F10_P8']) {
+    for (const id of ['p0', 'p4', 'p8']) {
         const exists = await page.$(`[data-subject-id="${id}"]`).then(el => !!el);
         assert.ok(exists, `Row for ${id} should be present in roster`);
     }
@@ -698,24 +707,24 @@ test('TC-L08: loading three subjects shows three roster rows', async () => {
 test('TC-L09: remove button shows confirmation; cancel keeps the row', async () => {
     // Precondition: 3 rows from TC-L08
 
-    // Click the × button on F02_P0's row
+    // Click the × button on p0's row
     await page.evaluate(() => {
-        const row = document.querySelector('[data-subject-id="F02_P0"]');
-        if (!row) throw new Error('F02_P0 row not found');
+        const row = document.querySelector('[data-subject-id="p0"]');
+        if (!row) throw new Error('p0 row not found');
         const btn = row.querySelector('.remove-btn');
-        if (!btn) throw new Error('.remove-btn not found in F02_P0 row');
+        if (!btn) throw new Error('.remove-btn not found in p0 row');
         btn.click();
     });
     await new Promise(r => setTimeout(r, 200));
 
     // Confirmation dialog must appear inside the row
     const hasConfirm = await page.evaluate(() =>
-        !!document.querySelector('[data-subject-id="F02_P0"] .remove-confirm'));
+        !!document.querySelector('[data-subject-id="p0"] .remove-confirm'));
     assert.ok(hasConfirm, 'Removal confirmation should appear after clicking ×');
 
     // Click Cancel
     await page.evaluate(() => {
-        const btn = document.querySelector('[data-subject-id="F02_P0"] .remove-confirm-no');
+        const btn = document.querySelector('[data-subject-id="p0"] .remove-confirm-no');
         if (!btn) throw new Error('.remove-confirm-no not found');
         btn.click();
     });
@@ -723,11 +732,11 @@ test('TC-L09: remove button shows confirmation; cancel keeps the row', async () 
 
     // Dialog gone, row still present
     const confirmGone = await page.evaluate(() =>
-        !document.querySelector('[data-subject-id="F02_P0"] .remove-confirm'));
+        !document.querySelector('[data-subject-id="p0"] .remove-confirm'));
     assert.ok(confirmGone, 'Confirmation dialog should disappear after Cancel');
 
-    const rowStillPresent = await page.$('[data-subject-id="F02_P0"]').then(el => !!el);
-    assert.ok(rowStillPresent, 'F02_P0 row should still be present after Cancel');
+    const rowStillPresent = await page.$('[data-subject-id="p0"]').then(el => !!el);
+    assert.ok(rowStillPresent, 'p0 row should still be present after Cancel');
 
     const rowCount = await page.$$eval('.subject-row', rows => rows.length);
     assert.equal(rowCount, 3, `Roster should still have 3 rows after cancel, got ${rowCount}`);
@@ -738,16 +747,16 @@ test('TC-L09: remove button shows confirmation; cancel keeps the row', async () 
 // Sequential; M-01 reloads to get a clean state with only one subject loaded.
 // M-04 then loads the second subject and navigates to step 4.
 
-const F02_ABS = path.join(PROJECT_ROOT, 'data/external/project/data/raw/meshes/F02_P0/mesh.ply');
-const F06_ABS = path.join(PROJECT_ROOT, 'data/external/project/data/raw/meshes/F06_P4/mesh.ply');
+const P0_ABS = path.join(TEST_PROJECT, 'data/raw/meshes/p0/mesh.ply');
+const P4_ABS = path.join(TEST_PROJECT, 'data/raw/meshes/p4/mesh.ply');
 
 test('M-01: step 4 panel renders after loading one subject', async () => {
-    // Start clean: only F02_P0 loaded
+    // Start clean: only p0 loaded
     await page.reload({ waitUntil: 'networkidle0' });
     await page.click('[data-step="1"]');
     await new Promise(r => setTimeout(r, 300));
 
-    await clickPill(page, 'F02_P0');
+    await clickPill(page, 'p0');
     await waitForStatus(page, 'mesh.ply loaded');
     await new Promise(r => setTimeout(r, 500));
 
@@ -771,7 +780,7 @@ test('M-01: step 4 panel renders after loading one subject', async () => {
 });
 
 test('M-02: inputs checklist shows ✓ for ref, ✗ for mov and landmarks', async () => {
-    // Precondition: step 4, only F02_P0 loaded (matchRefId=F02_P0, matchMovId=null)
+    // Precondition: step 4, only p0 loaded (matchRefId=p0, matchMovId=null)
     const checks = await page.evaluate(() => {
         const done    = [...document.querySelectorAll('#rpanel-content .pre-check.pre-done')]
                             .map(el => el.textContent.trim());
@@ -793,15 +802,15 @@ test('M-03: Run Morph button is disabled when Mov not selected', async () => {
 });
 
 test('M-04: Run Morph enabled after loading both meshes with landmarks', async () => {
-    // Load F06_P4 — roster model, no slot tab needed
+    // Load p4 — roster model, no slot tab needed
     await page.click('[data-step="1"]');
     await new Promise(r => setTimeout(r, 200));
-    await clickPill(page, 'F06_P4');
+    await clickPill(page, 'p4');
     await waitForStatus(page, 'mesh.ply loaded');
     await new Promise(r => setTimeout(r, 500));
 
     // Navigate to step 4 to re-render the panel
-    // matchRefId auto-set to F02_P0, matchMovId auto-set to F06_P4
+    // matchRefId auto-set to p0, matchMovId auto-set to p4
     await page.click('[data-step="4"]');
     await new Promise(r => setTimeout(r, 300));
 
@@ -811,7 +820,7 @@ test('M-04: Run Morph enabled after loading both meshes with landmarks', async (
 });
 
 test('M-05: Run Morph completes, fills progress bar, and renders in viewer', async () => {
-    // Precondition: step 4, F02_P0 (Ref) + F06_P4 (Mov) loaded with landmarks (from M-04)
+    // Precondition: step 4, p0 (Ref) + p4 (Mov) loaded with landmarks (from M-04)
     // Click Run Morph
     await page.click('#btn-run-morph');
 
@@ -893,8 +902,8 @@ test('M-08: Match panel always renders #btn-run-match regardless of roster', asy
 test('M-09: Match roster renders rows when match directories exist on disk', async () => {
     // Seed a completed match directory via the server's file system
     const matchDir = path.join(
-        PROJECT_ROOT,
-        'data/external/project/data/derived/matches/F06_P4_as_F02_P0'
+        TEST_PROJECT,
+        'data/derived/matches/p4_as_p0'
     );
     const fs = await import('node:fs/promises');
     await fs.mkdir(matchDir, { recursive: true });
@@ -926,8 +935,8 @@ test('M-09: Match roster renders rows when match directories exist on disk', asy
 test('M-10: Clicking Load on roster row populates ref/mov selectors', async () => {
     // Seed a completed match directory
     const matchDir = path.join(
-        PROJECT_ROOT,
-        'data/external/project/data/derived/matches/F06_P4_as_F02_P0'
+        TEST_PROJECT,
+        'data/derived/matches/p4_as_p0'
     );
     const fs = await import('node:fs/promises');
     await fs.mkdir(matchDir, { recursive: true });
@@ -967,8 +976,8 @@ test('M-10: Clicking Load on roster row populates ref/mov selectors', async () =
 test('M-11: Delete ✕ shows confirmation; Cancel keeps the row', async () => {
     // Seed a match directory
     const matchDir = path.join(
-        PROJECT_ROOT,
-        'data/external/project/data/derived/matches/F06_P4_as_F02_P0'
+        TEST_PROJECT,
+        'data/derived/matches/p4_as_p0'
     );
     const fs = await import('node:fs/promises');
     await fs.mkdir(matchDir, { recursive: true });
@@ -1005,7 +1014,7 @@ test('M-11: Delete ✕ shows confirmation; Cancel keeps the row', async () => {
 
 // ── Preprocess step tests (P-01 through P-03) ────────────────────────────────
 //
-// F02_P0/F06_P4 quick-load pills auto-detect the bundled test project and its
+// p0/p4 quick-load pills auto-detect the bundled test project and its
 // pre-computed sphere/curv/sulc companions (see _loadSubject's project-path
 // regex in app.js), so the Spherize/Compute maps buttons never render for
 // them — there's nothing left to compute. These tests instead load a copy of
@@ -1014,7 +1023,7 @@ test('M-11: Delete ✕ shows confirmation; Cancel keeps the row', async () => {
 // exercised end-to-end against the real spherize()/compute_curvature()
 // pipeline (docs/29.code-improvement-plan.md Phase 0c).
 
-const PREPROCESS_TMP_DIR  = path.join(PROJECT_ROOT, 'data/external/e2e_preprocess_tmp');
+const PREPROCESS_TMP_DIR  = path.join(TEST_ROOT, 'e2e_preprocess_tmp');
 const PREPROCESS_MESH_ABS = path.join(PREPROCESS_TMP_DIR, 'mesh.ply');
 
 test('P-01: Preprocess panel renders Spherize/Compute maps for a subject with no companions', async () => {
@@ -1099,7 +1108,7 @@ test('ERR-01: Run Morph with missing companions surfaces a status error, not a c
     await page.reload({ waitUntil: 'networkidle0' });
     await page.click('[data-step="1"]');
     await new Promise(r => setTimeout(r, 300));
-    await clickPill(page, 'F02_P0');
+    await clickPill(page, 'p0');
     await waitForStatus(page, 'mesh.ply loaded');
     await new Promise(r => setTimeout(r, 500));
 
@@ -1130,20 +1139,20 @@ test('ERR-01: Run Morph with missing companions surfaces a status error, not a c
 // ── Trajectory step tests (T-E-01 through T-E-04) ────────────────────────────
 
 const TRAJ_MATCH_DIR = path.join(
-    PROJECT_ROOT, 'data/external/project/data/derived/matches/F06_P4_as_F02_P0'
+    TEST_PROJECT, 'data/derived/matches/p4_as_p0'
 );
 const TRAJ_DIR = path.join(
-    PROJECT_ROOT, 'data/external/project/data/derived/trajectories/e2e_test_traj'
+    TEST_PROJECT, 'data/derived/trajectories/e2e_test_traj'
 );
 
 test('T-E-01: Trajectory panel renders the sequence picker after loading subjects', async () => {
     await page.reload({ waitUntil: 'networkidle0' });
     await page.click('[data-step="1"]');
     await new Promise(r => setTimeout(r, 300));
-    await clickPill(page, 'F02_P0');
+    await clickPill(page, 'p0');
     await waitForStatus(page, 'mesh.ply loaded');
     await new Promise(r => setTimeout(r, 400));
-    await clickPill(page, 'F06_P4');
+    await clickPill(page, 'p4');
     await waitForStatus(page, 'mesh.ply loaded');
     await new Promise(r => setTimeout(r, 400));
 
@@ -1155,33 +1164,42 @@ test('T-E-01: Trajectory panel renders the sequence picker after loading subject
         return sel ? [...sel.options].map(o => o.value).filter(Boolean) : null;
     });
     assert.ok(addSelectOptions, '#traj-add-subject should be present');
-    assert.ok(addSelectOptions.includes('F02_P0'), 'F02_P0 should be selectable');
-    assert.ok(addSelectOptions.includes('F06_P4'), 'F06_P4 should be selectable');
+    assert.ok(addSelectOptions.includes('p0'), 'p0 should be selectable');
+    assert.ok(addSelectOptions.includes('p4'), 'p4 should be selectable');
 });
 
 test('T-E-02: sequence picker adds subjects and prevents duplicates', async () => {
-    await page.select('#traj-add-subject', 'F02_P0');
+    await page.select('#traj-add-subject', 'p0');
     await new Promise(r => setTimeout(r, 300));
 
     let seqIds = await page.evaluate(() =>
         [...document.querySelectorAll('.traj-seq-id')].map(el => el.textContent));
-    assert.deepEqual(seqIds, ['F02_P0'], 'F02_P0 should appear in the sequence list');
+    assert.deepEqual(seqIds, ['p0'], 'p0 should appear in the sequence list');
 
     const remainingOptions = await page.evaluate(() =>
         [...document.getElementById('traj-add-subject').options].map(o => o.value).filter(Boolean));
-    assert.ok(!remainingOptions.includes('F02_P0'),
-        'F02_P0 should be removed from the add-subject dropdown once added (no duplicates)');
+    assert.ok(!remainingOptions.includes('p0'),
+        'p0 should be removed from the add-subject dropdown once added (no duplicates)');
 
-    await page.select('#traj-add-subject', 'F06_P4');
+    await page.select('#traj-add-subject', 'p4');
     await new Promise(r => setTimeout(r, 300));
 
     seqIds = await page.evaluate(() =>
         [...document.querySelectorAll('.traj-seq-id')].map(el => el.textContent));
-    assert.deepEqual(seqIds, ['F02_P0', 'F06_P4'], 'Sequence should now be [F02_P0, F06_P4]');
+    assert.deepEqual(seqIds, ['p0', 'p4'], 'Sequence should now be [p0, p4]');
 });
 
 test('T-E-03: Run Trajectory is disabled until the required adjacent-pair match exists', async () => {
-    // Precondition: trajSeq = [F02_P0, F06_P4] from T-E-02; no match seeded yet
+    // Precondition: trajSeq = [p0, p4] from T-E-02. The test project already ships that pair as the
+    // inverse match p0_as_p4 (an inverse match is accepted), so set it aside for this test.
+    const fsp = await import('node:fs/promises');
+    const INVERSE = path.join(TEST_PROJECT, 'data/derived/matches/p0_as_p4');
+    const HELD = path.join(TEST_ROOT, 'held_match');
+    await fsp.rename(INVERSE, HELD);
+    await page.evaluate(() => window.app.goStep(1));
+    await new Promise(r => setTimeout(r, 200));
+    await page.evaluate(() => window.app.goStep(5));
+    await new Promise(r => setTimeout(r, 800));
     let state = await page.evaluate(() => {
         const runBtn = [...document.querySelectorAll('button')]
             .find(b => b.textContent.trim() === 'Run Trajectory');
@@ -1212,6 +1230,7 @@ test('T-E-03: Run Trajectory is disabled until the required adjacent-pair match 
     assert.equal(state.disabled, false, 'Run Trajectory should be enabled once the pair match exists');
     assert.ok(state.pairClass?.includes('traj-pair-ok'),
         `Pair row should be marked ok, got class="${state.pairClass}"`);
+    await fsp.rename(HELD, INVERSE);   // put the shipped match back for the next tests
 });
 
 test('T-E-04: loading an existing trajectory populates the player and the scrubber moves it', async () => {
@@ -1229,7 +1248,7 @@ test('T-E-04: loading an existing trajectory populates the player and the scrubb
     await fs.writeFile(path.join(framesDir, '0.ply'), minimalPly);
     await fs.writeFile(path.join(framesDir, '2.ply'), minimalPly);
     await fs.writeFile(path.join(TRAJ_DIR, 'params.json'), JSON.stringify({
-        seq: ['F02_P0', 'F06_P4'], mode: 'raw',
+        seq: ['p0', 'p4'], mode: 'raw',
     }));
 
     await page.evaluate(() => window.app.goStep(1));

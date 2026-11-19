@@ -9,9 +9,9 @@ import pytest
 from matchmaker.helpers import remesh as remesh_mod
 from matchmaker.helpers import sulci_lines as sl
 
-PROJECT = Path(__file__).parent.parent / "data/external/project/data"
-MESH = PROJECT / "raw/meshes/F02_P0/mesh.ply"
-ANN = PROJECT / "derived/annotations/F02_P0"
+PROJECT = Path(__file__).parent / "data/project/data"
+MESH = PROJECT / "raw/meshes/p0/mesh.ply"
+ANN = PROJECT / "derived/annotations/p0"
 needs_data = pytest.mark.skipif(not MESH.exists(), reason="test data missing")
 
 

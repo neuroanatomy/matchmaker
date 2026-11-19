@@ -7,7 +7,7 @@ import pytest
 
 from matchmaker.untangle import Barrier, count_folds, untangle
 
-SPHERE = Path(__file__).parent.parent / "data/external/project/data/derived/annotations/F02_P0/sphere.ply"
+SPHERE = Path(__file__).parent / "data/project/data/derived/annotations/p0/sphere.ply"
 pytestmark = pytest.mark.skipif(not SPHERE.exists(), reason="test sphere missing")
 
 
