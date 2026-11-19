@@ -8,9 +8,9 @@ import { viewMesh, toggleTexture, refreshViewer } from './preprocess.js';
 
 // ── Quick-load datasets ──────────────────────────────────────────────────
 const DATASETS = [
-    { label: 'F02_P0', rel: 'data/external/project/data/raw/meshes/F02_P0/mesh.ply' },
-    { label: 'F06_P4', rel: 'data/external/project/data/raw/meshes/F06_P4/mesh.ply' },
-    { label: 'F10_P8', rel: 'data/external/project/data/raw/meshes/F10_P8/mesh.ply' },
+    { label: 'p0', rel: 'tests/data/project/data/raw/meshes/p0/mesh.ply' },
+    { label: 'p4', rel: 'tests/data/project/data/raw/meshes/p4/mesh.ply' },
+    { label: 'p8', rel: 'tests/data/project/data/raw/meshes/p8/mesh.ply' },
 ];
 
 // ── Step 1 — Load meshes ─────────────────────────────────────────────────
