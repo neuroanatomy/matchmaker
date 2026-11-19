@@ -1,0 +1,16 @@
+{
+  "ref_id": "p4",
+  "mov_id": "p0",
+  "ref_ply": "tests/data/project/data/raw/meshes/p4/mesh.ply",
+  "mov_ply": "tests/data/project/data/raw/meshes/p0/mesh.ply",
+  "timestamp": "2026-11-19T15:27:33.872482+00:00",
+  "match": {
+    "k": 100,
+    "nsteps": 1,
+    "w_smooth": 1.0,
+    "w_deform": 10.0,
+    "w_project": 1.0,
+    "w_bar": 0.1,
+    "folds": 0
+  }
+}
