@@ -145,7 +145,8 @@ def spherize(input_path: str, *, out_dir: str = None, progress=None) -> dict:
 
 
 def run_morph(ref_sphere_path, sulci_ref, sulci_mov, out_dir,
-              *, rot_ref_path=None, rot_mov_path=None, untangle=True, progress=None) -> dict:
+              *, rot_ref_path=None, rot_mov_path=None, untangle=True, progress=None,
+              method="sbn") -> dict:
     """Run SBN morph via morph_runner.mjs and save morph.sphere.ply.
 
     sulci_ref, sulci_mov: parsed sulci.json content (list of dicts).
@@ -153,8 +154,15 @@ def run_morph(ref_sphere_path, sulci_ref, sulci_mov, out_dir,
 
     untangle: remove folded triangles from the morphed sphere (cheap; fresh morphs can have
     hundreds, moving vertices by <= ~0.075 on the unit sphere). See matchmaker/untangle.py.
+    method: "sbn" (Beier–Neely, default) or "polymobius" (diffeomorphic, matchmaker/polymobius.py).
     Returns {"morph_sphere_path": str, "folds_before": int, "folds_after": int}.
     """
+    if method == "polymobius":
+        from .polymobius import run_morph as _run_morph_polymobius
+        return _run_morph_polymobius(ref_sphere_path, sulci_ref, sulci_mov, out_dir, rot_ref_path=rot_ref_path,
+                                     rot_mov_path=rot_mov_path, untangle=untangle, progress=progress)
+    if method != "sbn":
+        raise ValueError(f"unknown morph method: {method}")
     import json as _json
     import tempfile as _tmp
     import numpy as _np

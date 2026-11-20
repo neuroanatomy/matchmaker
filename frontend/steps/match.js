@@ -244,6 +244,7 @@ export function renderMatchPanel(container) {
     if (!canMorph) morphBtn.setAttribute('aria-disabled', 'true');
     morphBtn.onclick = () => runMorph(morphBarFill, morphBtn);
     morphSection.appendChild(morphBtn);
+    morphSection.appendChild(_morphMethodPicker());
 
     if (state.morphResult) {
         const done = el('div', { className: 'pre-check pre-done' });
@@ -386,11 +387,31 @@ export async function refreshMatchViewer({ preserveOrientation = false } = {}) {
     }
 }
 
+// ── Morph method (Beier–Neely default, polymobius alternative) ──────────────
+const MORPH_METHODS = [['sbn', 'Beier–Neely'], ['polymobius', 'Polymobius (diffeomorphic, slower)']];
+
+function _morphMethodPicker() {
+    const row = el('label', { className: 'morph-method' });
+    row.textContent = 'method';
+    const sel = el('select');
+    sel.id = 'morph-method';
+    sel.setAttribute('aria-label', 'Morph method');
+    MORPH_METHODS.forEach(([v, t]) => {
+        const opt = el('option');
+        opt.value = v; opt.textContent = t;
+        if (v === state.morphMethod) opt.selected = true;
+        sel.appendChild(opt);
+    });
+    sel.onchange = () => { state.morphMethod = sel.value; };
+    row.appendChild(sel);
+    return row;
+}
+
 export async function runMorph(fillEl, btn) {
     btn.disabled = true;
     fillEl.parentElement.style.display = 'block';
     fillEl.style.width = '5%';
-    setStatus('Running morph…');
+    setStatus(state.morphMethod === 'polymobius' ? 'Running polymobius morph…' : 'Running morph…');
     try {
         const ref = state.subjects[state.matchRefId];
         const mov = state.subjects[state.matchMovId];
@@ -414,6 +435,7 @@ export async function runMorph(fillEl, btn) {
             sulci_ref:  sulciRefData,
             sulci_mov:  sulciMovData,
             out_dir:    state.matchOutDir,
+            method:     state.morphMethod,
         };
         if (ref.rot) body.rot_ref_path = ref.rot;
         if (mov.rot) body.rot_mov_path = mov.rot;
