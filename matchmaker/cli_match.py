@@ -98,6 +98,8 @@ def main():
     ap.add_argument("--w-bar",     type=float, default=pipeline.DEFAULT_W_BAR,
                     help="fold-barrier weight (0 = original matchmesh energy)")
     ap.add_argument("--skip-morph", action="store_true")
+    ap.add_argument("--morph", choices=("sbn", "polymobius"), default="sbn",
+                    help="morph method: Beier–Neely (default) or polymobius (diffeomorphic)")
     args = ap.parse_args()
 
     ref_ply = args.ref_ply.resolve()
@@ -153,6 +155,7 @@ def main():
             str(out_dir),
             rot_ref_path=str(ref_comp["rotation"]) if ref_comp["rotation"] else None,
             rot_mov_path=str(mov_comp["rotation"]) if mov_comp["rotation"] else None,
+            method=args.morph,
         )
         morph_path = result["morph_sphere_path"]
         print(f"Morph done → {morph_path}")
@@ -178,6 +181,7 @@ def main():
         "ref_ply": str(ref_ply),
         "mov_ply": str(mov_ply),
         "timestamp": datetime.now(timezone.utc).isoformat(),
+        "morph": None if args.skip_morph else args.morph,
         "match": {
             "k":         args.k,
             "nsteps":    args.nsteps,

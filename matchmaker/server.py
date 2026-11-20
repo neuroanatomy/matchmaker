@@ -299,10 +299,14 @@ def create_app(data_root: str) -> Flask:
             if p is None:
                 return jsonify({"error": "Forbidden: rot_mov_path"}), 403
             rot_mov_path = str(p)
+        method = body.get("method", "sbn")
+        if method not in ("sbn", "polymobius"):
+            return jsonify({"error": f"unknown morph method: {method}"}), 400
         job_id = jobs.submit(
             pipeline.run_morph,
             str(ref_sphere), sulci_ref, sulci_mov, str(out_dir),
             rot_ref_path=rot_ref_path, rot_mov_path=rot_mov_path,
+            method=method,
         )
         return jsonify({"job_id": job_id})
 

@@ -19,6 +19,7 @@ export const state = {
     matchMovId: null,
     matchOutDir: null,
     morphResult: null,
+    morphMethod: 'sbn',    // 'sbn' (Beier–Neely) | 'polymobius'
     matchResult: null,
     matchK: 100,
     matchNsteps: 1,
