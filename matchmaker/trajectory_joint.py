@@ -15,8 +15,8 @@ renormalised to the unit sphere). Frame V_k is subject k's native surface sample
       + w_bar * sum_k Barrier(phi_k)                             fold-free term (matchmaker.untangle)
 
 Landmarks only enter through the starting guess (the morph chain); they are not enforced.
-See docs/34.invertible-merge.md and invertible/README.md for the experiments behind the defaults.
 """
+
 import importlib.util
 from pathlib import Path
 

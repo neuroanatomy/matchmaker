@@ -226,10 +226,9 @@ export class Viewer3D {
     _maybeCreateEdgesFor(id, obj) {
         // Only create edges for plain Mesh objects; skip LineSegments, Groups (lights, landmarks), and blend (shares topology with ref)
         if (!(obj instanceof THREE.Mesh)) return;
-        if (id === 'blend') return;
         const mat = new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.5 });
-        if (id === 'trajectory') {
-            // Trajectory animates vertex positions in-place each frame; precompute edge pairs
+        if (id === 'trajectory' || id === 'blend') {
+            // Trajectory/blend animate vertex positions in-place each frame; precompute edge pairs
             // and sync positions every animate tick instead of rebuilding EdgesGeometry.
             const pairs = this._extractEdgePairs(obj.geometry);
             const nEdges = pairs.length / 2;
@@ -245,7 +244,7 @@ export class Viewer3D {
             const lines = new THREE.LineSegments(edgesGeo, mat);
             lines.userData.edgePairs  = pairs;
             lines.userData.srcGeoAttr = obj.geometry.attributes.position;
-            this._meshes.set('__edges_trajectory', lines);
+            this._meshes.set('__edges_' + id, lines);
             this.scene.add(lines);
         } else {
             const edgesGeo = new THREE.EdgesGeometry(obj.geometry);
@@ -257,7 +256,11 @@ export class Viewer3D {
 
     // Called every animate tick to keep trajectory edge positions in sync with animated vertices.
     _syncTrajectoryEdges() {
-        const lines = this._meshes.get('__edges_trajectory');
+        for (const id of ['trajectory', 'blend']) this._syncEdgesFor(id);
+    }
+
+    _syncEdgesFor(id) {
+        const lines = this._meshes.get('__edges_' + id);
         if (!lines?.userData.edgePairs) return;
         const { edgePairs, srcGeoAttr } = lines.userData;
         const src = srcGeoAttr.array;
@@ -677,6 +680,7 @@ export class Viewer3D {
         for (let i = 0; i < pos.length; i++) pos[i] = (1 - t) * r[i] + t * m[i];
         this._blendGeo.attributes.position.needsUpdate = true;
         this._blendGeo.computeVertexNormals();
+        this._syncEdgesFor('blend');
     }
 
     // ── Placeholder overlay ──────────────────────────────────────────────────
