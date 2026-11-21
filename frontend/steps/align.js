@@ -105,6 +105,7 @@ export async function activateAlign(id) {
         }
 
         if (!inMem && !sulciPath) setStatus('Stereo view ready — draw landmarks');
+        if (!(id in state.alignSaved)) state.alignSaved[id] = JSON.stringify(state.alignOverlay.toJSON());
     } catch (e) {
         setStatus(`Align error: ${e.message}`);
         return;
@@ -468,6 +469,7 @@ export async function loadSulciJSON() {
     try {
         const data = await apiGet('/api/file', { path: sulciPath });
         state.alignOverlay.fromJSON(data);
+        state.alignSaved[state.alignSubjectId] = JSON.stringify(state.alignOverlay.toJSON());
         setStatus(`Loaded ${sulciPath.split('/').pop()} — ${state.alignOverlay.regions.length} landmarks`);
         renderStep(state.currentStep);
     } catch (e) {
@@ -485,6 +487,7 @@ export async function saveSulciJSON() {
         const json = state.alignOverlay.toJSON();
         await apiPut('/api/file', { path: savePath, content: JSON.stringify(json, null, 2) });
         state.subjects[state.alignSubjectId].sulci = savePath;
+        state.alignSaved[state.alignSubjectId] = JSON.stringify(json);
         setStatus(`Saved ${savePath.split('/').pop()}`);
     } catch (e) {
         setStatus(`Save sulci error: ${e.message}`);

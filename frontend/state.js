@@ -48,6 +48,7 @@ export const state = {
     // ── Align step ────────────────────────────────────────────────────────────
     alignSubjectId: null,
     alignInMemory: {},         // { [id]: overlayJSON }
+    alignSaved: {},            // { [id]: JSON string of landmarks as last loaded/saved } — for unsaved-change detection
     alignStereoView: null,
     alignOverlay: null,
     alignViewMode: 'flat',

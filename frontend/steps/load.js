@@ -260,11 +260,69 @@ export async function loadSubject(absPath) {
     }
 }
 
+// IDs of subjects whose landmarks were edited since last load/save.
+export function unsavedSubjects() {
+    if (state.alignOverlay && state.alignSubjectId) {
+        state.alignInMemory[state.alignSubjectId] = state.alignOverlay.toJSON();
+    }
+    return Object.keys(state.alignInMemory).filter(id => {
+        if (!(id in state.alignSaved)) return false;
+        return JSON.stringify(state.alignInMemory[id]) !== state.alignSaved[id];
+    });
+}
+
+function confirmDiscard(ids) {
+    return new Promise(resolve => {
+        const overlay = el('div', { className: 'modal-overlay' });
+        overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:10000';
+        const box = el('div', {});
+        box.style.cssText = 'background:#222;color:#eee;padding:20px;border-radius:8px;max-width:380px;font-size:13px';
+        const msg = el('p', {});
+        msg.textContent = `Unsaved landmark changes in: ${ids.join(', ')}. Loading another project will discard them.`;
+        const row = el('div', {});
+        row.style.cssText = 'display:flex;gap:8px;justify-content:flex-end';
+        const cancel = el('button', { className: 'load-btn' });
+        cancel.textContent = 'Cancel';
+        const go = el('button', { className: 'load-btn' });
+        go.textContent = 'Discard changes and load';
+        go.style.background = '#a33';
+        const done = v => { overlay.remove(); resolve(v); };
+        cancel.onclick = () => done(false);
+        go.onclick = () => done(true);
+        row.append(cancel, go);
+        box.append(msg, row);
+        overlay.appendChild(box);
+        document.body.appendChild(overlay);
+    });
+}
+
+function resetProjectState() {
+    if (state.alignOverlay) { state.alignOverlay.destroy(); state.alignOverlay = null; }
+    if (state.alignStereoView) { state.alignStereoView.destroy(); state.alignStereoView = null; }
+    state.player?.pause?.();
+    state.viewer?.clearAll();
+    Object.assign(state, {
+        subjects: {}, subjectOrder: [], activeSubjectId: null, viewedSubjectId: null,
+        viewState: {}, projectRoot: null,
+        existingMatches: [], matchRefId: null, matchMovId: null, matchOutDir: null,
+        morphResult: null, matchResult: null, morphSphereData: null, morphSurface: null,
+        matchSurface: null, existingTrajectories: [], trajSeq: [], loadedTrajDir: null,
+        alignSubjectId: null, alignInMemory: {}, alignSaved: {},
+        alignViewMode: 'flat', alignHas3DOrientation: false,
+    });
+}
+
 export async function loadProjectFile(projectJsonPath) {
     const root = projectJsonPath.replace(/\/project\.json$/, '');
+    const dirty = unsavedSubjects();
+    if (dirty.length && !(await confirmDiscard(dirty))) {
+        setStatus('Project load cancelled');
+        return;
+    }
     setStatus('Loading project…');
     try {
         const proj = await getProject(root);
+        resetProjectState();
         state.projectRoot = root;
         const ids = proj.subjects || [];
         if (ids.length === 0) { setStatus('Project has no subjects'); return; }
