@@ -432,6 +432,56 @@ test('Align: reverse button flips a landmark (anchors reversed, handles swapped)
     assert.ok(r.pathFlipped, 'Paper path should be reversed');
 });
 
+test('Align: Polyline tool adds one handle-free anchor per click; +Pt keeps segments straight', async () => {
+    const r = await page.evaluate(() => {
+        const ov = window._alignOverlay;
+        const box = ov._canvas.getBoundingClientRect();
+        const cx = box.width / 2, cy = box.height / 2;
+        const fire = (type, x, y) => ov._canvas.dispatchEvent(new MouseEvent(type,
+            { clientX: box.left + x, clientY: box.top + y, bubbles: true }));
+        const click = (x, y) => { fire('mousedown', x, y); fire('mouseup', x, y); };
+        const key = k => window.dispatchEvent(new KeyboardEvent('keydown', { key: k }));
+        const handles = reg => reg.path0.flatMap(a => [a.ix, a.iy, a.ox, a.oy]);
+        const n0 = ov.regions.length;
+
+        ov.setTool('polyline');
+        click(cx - 40, cy);
+        const savedWithOnePoint = ov.toJSON().length - n0;
+        click(cx, cy - 30);
+        click(cx + 40, cy);
+        click(cx + 40, cy);                       // second press of a double-click
+        fire('dblclick', cx + 40, cy);
+        const reg = ov.regions[ov.regions.length - 1];
+        const drawn = { added: ov.regions.length - n0, anchors: reg.path0.length, handles: handles(reg) };
+
+        ov.setTool('addpoint');
+        click(cx - 20, cy - 15);                  // middle of the first segment
+        const split = { anchors: reg.path0.length, handles: handles(reg) };
+        ov.deleteRegion(reg);
+
+        // "+ New landmark" while the polyline tool is active: the clicks fill that landmark
+        ov.setTool('polyline');
+        const named = ov.addRegion('poly_named');
+        click(cx - 40, cy + 40); click(cx + 40, cy + 40); key('Enter');
+        const filled = { added: ov.regions.length - n0, anchors: named.path0.length, tool: ov.tool };
+        ov.deleteRegion(named);
+
+        // a single point is discarded, here by Esc
+        click(cx, cy + 60); key('Escape');
+        const leftover = ov.regions.length - n0;
+        ov.setTool('rotate');
+        return { savedWithOnePoint, drawn, split, filled, leftover };
+    });
+    assert.equal(r.savedWithOnePoint, 0, 'an unfinished one-point line is not saved');
+    assert.equal(r.drawn.added, 1);
+    assert.equal(r.drawn.anchors, 3);
+    assert.ok(r.drawn.handles.every(v => v === 0), 'polyline anchors have no handles');
+    assert.equal(r.split.anchors, 4, '+Pt inserts an anchor');
+    assert.ok(r.split.handles.every(v => v === 0), 'split straight segments stay straight');
+    assert.deepEqual(r.filled, { added: 1, anchors: 2, tool: 'polyline' });
+    assert.equal(r.leftover, 0);
+});
+
 // ── Load step tests (TC-L01 through TC-L09) ───────────────────────────────────
 //
 // These tests are sequential and share page state. TC-L01 starts from a clean

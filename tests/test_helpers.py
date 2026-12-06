@@ -34,6 +34,20 @@ def test_sulci_to_lines_and_back_round_trips(tmp_path):
             assert d < 0.03, f"{orig['name']}: anchor {d:.3f} rad from the original curve"
 
 
+def test_flatten_path0_samples_only_curved_segments():
+    def anchor(px, py, ix=0, iy=0, ox=0, oy=0):
+        return dict(px=px, py=py, ix=ix, iy=iy, ox=ox, oy=oy)
+
+    straight = [anchor(0, 0), anchor(1, 0), anchor(1, 1)]
+    np.testing.assert_array_equal(sl.flatten_path0(straight, 0.03), [[0, 0], [1, 0], [1, 1]])
+
+    mixed = [anchor(0, 0), anchor(1, 0, ox=0.2, oy=0.3), anchor(2, 0)]    # only segment 2 is curved
+    pts = np.array(sl.flatten_path0(mixed, 0.1))
+    np.testing.assert_array_equal(pts[:2], [[0, 0], [1, 0]])
+    assert len(pts) > 5 and pts[2:-1, 1].max() > 0.05
+    np.testing.assert_array_equal(pts[-1], [2, 0])
+
+
 @needs_data
 def test_cli_entry_points(tmp_path):
     sl.main_sulci_to_lines(["--mesh", str(MESH), "--sphere", str(ANN / "sphere.ply"),

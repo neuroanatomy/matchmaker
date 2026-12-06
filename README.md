@@ -68,7 +68,8 @@ The interface is a five-step wizard:
    landmarks, rotation) next to a mesh, or in its project, are picked up automatically.
 2. **Preprocess**: *Spherize* computes the sphere of a mesh (spherical parametrisation, smoothing, uniform
    vertex density). *Compute maps* computes the mean curvature and sulcal depth.
-3. **Align**: draw named landmarks (Bézier curves) on the flattened sphere (azimuthal-equidistant map) and
+3. **Align**: draw named landmarks on the flattened sphere (azimuthal-equidistant map), freehand (*Draw*,
+   Bézier curves) or as polylines (*Line*: click each point, then double-click, Enter or Esc), and
    rotate the sphere. Curves with the same name in two subjects are matched. Saves `sulci.json` and
    `rotation.txt`.
 4. **Match**: pick a reference and a moving subject. First a landmark-guided morph gives an initial guess, then

@@ -53,13 +53,17 @@ def ae2sphere(u, v):
 
 
 def flatten_path0(path0, step):
-    """Sample the cubic Bezier segments of a path0 (handles ix,iy / ox,oy are relative)."""
+    """path0 -> AE points (handles ix,iy / ox,oy are relative). Only curved Bezier segments are
+    sampled; a straight segment (zero handles) contributes just its anchors."""
     pts = []
     for a, b in zip(path0, path0[1:]):
         P0 = np.array([a['px'], a['py']])
         P3 = np.array([b['px'], b['py']])
         P1 = P0 + [a['ox'], a['oy']]
         P2 = P3 + [b['ix'], b['iy']]
+        if not any((a['ox'], a['oy'], b['ix'], b['iy'])):
+            pts.append(P0)
+            continue
         n = max(2, int(np.linalg.norm(P3 - P0) / step) + 1)
         t = np.linspace(0, 1, n, endpoint=False)[:, None]
         pts += list((1 - t) ** 3 * P0 + 3 * (1 - t) ** 2 * t * P1 + 3 * (1 - t) * t ** 2 * P2 + t ** 3 * P3)
@@ -225,7 +229,7 @@ def main_sulci_to_lines(argv=None):
     ap.add_argument('--sulci', required=True)
     ap.add_argument('--out-dir', required=True)
     ap.add_argument('--name', help='output base name (default: mesh basename)')
-    ap.add_argument('--step', type=float, default=0.03, help='Bezier sampling step, AE radians')
+    ap.add_argument('--step', type=float, default=0.03, help='sampling step for curved Bezier segments, AE radians')
     ap.add_argument('--rot', help='rotation.txt, only if path0 is in the rotated frame (v @ R)')
     a = ap.parse_args(argv)
     lines = sulci_to_lines(a.mesh, a.sphere, a.sulci, a.out_dir, name=a.name, step=a.step, rot=a.rot)

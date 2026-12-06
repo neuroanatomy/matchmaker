@@ -1,4 +1,5 @@
 import { ae2sphere, sphere2ae } from './morph.js';
+import { colorFromName } from './landmarkcolor.js';
 
 /**
  * Paper.js canvas overlay for stereographic landmark drawing.
@@ -22,6 +23,7 @@ export class StereographicOverlay {
         this.regions    = [];
         this.region     = null;
         this.tool       = 'draw';
+        this._poly      = null;     // polyline being clicked out, if any
         this._handle    = null;
         this._mouseDown = false;
         this._canvas    = null;
@@ -66,6 +68,14 @@ export class StereographicOverlay {
         canvas.addEventListener('mousedown',  e => this._onDown(e));
         canvas.addEventListener('mousemove',  e => this._onMove(e));
         canvas.addEventListener('mouseup',    () => this._onUp());
+        canvas.addEventListener('dblclick',   () => this.finishPolyline());
+        this._onKeyDown = e => {
+            if (!this._poly || (e.key !== 'Enter' && e.key !== 'Escape')) return;
+            if (/^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(e.target?.tagName)) return;
+            e.preventDefault();
+            this.finishPolyline();
+        };
+        window.addEventListener('keydown', this._onKeyDown);
         canvas.addEventListener('mouseleave', () => { if (this._mouseDown) this._onUp(); });
         canvas.addEventListener('wheel', e => {
             e.preventDefault();
@@ -79,6 +89,7 @@ export class StereographicOverlay {
     // ── Tool selection ───────────────────────────────────────────────────────
 
     setTool(tool) {
+        if (tool !== 'polyline') this.finishPolyline();
         this.tool = tool;
         this._canvas.style.pointerEvents = (tool === 'rotate') ? 'none' : 'auto';
     }
@@ -145,6 +156,35 @@ export class StereographicOverlay {
         return { x: e.clientX - rect.left, y: e.clientY - rect.top };
     }
 
+    // ── Polyline tool: one click per anchor, no handles ───────────────────────
+
+    _addPolylinePoint(point) {
+        let reg = this._poly;
+        if (!reg) {
+            // fill the selected landmark if it is still empty ("+ New landmark"), else start one
+            reg = (this.region && this.region.path.segments.length === 0)
+                ? this.region : this._createRegion();
+            this._poly = reg;
+        }
+        const last = reg.path.lastSegment?.point;
+        // the second press of a double-click lands on the previous point: don't add it twice
+        if (last && Math.hypot(point.x - last.x, point.y - last.y) < 4) return;
+        reg.path.add(point);
+        this._saveRef();
+        this._refreshPaths();
+        if (this.onChange) this.onChange();
+    }
+
+    /** Ends the polyline being drawn; one with fewer than two points is discarded. */
+    finishPolyline() {
+        const reg = this._poly;
+        if (!reg) return;
+        this._poly = null;
+        if (reg.path.segments.length < 2) this.deleteRegion(reg);
+        else reg.path.fullySelected = true;
+        if (this.onChange) this.onChange();
+    }
+
     _onDown(e) {
         this._mouseDown = true;
         const { x, y } = this._pos(e);
@@ -152,14 +192,10 @@ export class StereographicOverlay {
         const point = new P.Point(x, y);
         this._handle = null;
 
-        if (this.tool === 'draw') {
-            if (this.region) { this.region.path.selected = false; this._setSelected(this.region, false); }
-            const color = this._nextColor();
-            const path = new P.Path({ segments: [point], strokeColor: color, strokeWidth: 2 });
-            const reg = { uid: Date.now(), name: `sulcus_${this.regions.length + 1}`, color, path, path0: [], _clips: [] };
-            this.regions.push(reg);
-            this.region = reg;
-            this._setSelected(reg, true);
+        if (this.tool === 'polyline') {
+            this._addPolylinePoint(point);
+        } else if (this.tool === 'draw') {
+            this._createRegion().path.add(point);
         } else {
             // Exclude handles for addpoint so fullySelected handle-dots don't intercept stroke clicks.
             // Test the selected region first so it takes precedence over nearby unselected ones.
@@ -242,9 +278,16 @@ export class StereographicOverlay {
                         const loc = (hit.item === reg.path)
                             ? hit.location
                             : reg.path.getNearestLocation(point);
+                        const straight = loc && [loc.curve.handle1, loc.curve.handle2].every(h => h.isZero());
                         if (loc) {
                             const t = loc.time, idx = loc.index;
-                            if (t > 1e-6 && t < 1 - 1e-6) {
+                            if (t > 1e-6 && t < 1 - 1e-6 && straight) {
+                                // a straight segment stays straight: a bare anchor, no handles
+                                reg.path.insert(idx + 1, new this._paper.Segment(loc.point.clone()));
+                                this._saveRef();
+                                this._refreshPaths();
+                                if (this.onChange) this.onChange();
+                            } else if (t > 1e-6 && t < 1 - 1e-6) {
                                 const P = this._paper;
                                 const curve = reg.path.curves[idx];
                                 const s1 = curve._segment1, s2 = curve._segment2;
@@ -556,17 +599,21 @@ export class StereographicOverlay {
 
     selectRegion(reg) {
         if (this.region === reg) return;
+        this.finishPolyline();
         const prev = this.region;
         this.region = reg;
         if (prev) { this._setSelected(prev, false); this._updateDecoration(prev); }
         if (reg)  { this._setSelected(reg,  true);  this._updateDecoration(reg);  }
     }
 
-    addRegion(name = null) {
-        const color = this._nextColor();
+    /** Appends an empty landmark and makes it the selected one. */
+    _createRegion(name = null) {
+        if (this.region) { this.region.path.selected = false; this._setSelected(this.region, false); }
+        const regName = name || `sulcus_${this.regions.length + 1}`;
+        const color = colorFromName(regName);
         const reg = {
             uid: Date.now(),
-            name: name || `sulcus_${this.regions.length + 1}`,
+            name: regName,
             color,
             path: new this._paper.Path({ strokeColor: color, strokeWidth: 2 }),
             path0: [],
@@ -575,11 +622,18 @@ export class StereographicOverlay {
         this.regions.push(reg);
         this.region = reg;
         this._setSelected(reg, true);
-        this.setTool('draw');
+        return reg;
+    }
+
+    addRegion(name = null) {
+        this.finishPolyline();
+        const reg = this._createRegion(name);
+        if (this.tool !== 'polyline') this.setTool('draw');
         return reg;
     }
 
     deleteRegion(reg) {
+        if (this._poly === reg) this._poly = null;
         if (reg._clips) {
             for (const cp of reg._clips) { this._clipToRegion.delete(cp); cp.remove(); }
             reg._clips = [];
@@ -608,14 +662,20 @@ export class StereographicOverlay {
 
     renameRegion(reg, name) {
         reg.name = name;
+        reg.color = colorFromName(name);
+        reg.path.strokeColor = reg.color;
         if (reg._label) reg._label.content = name;
+        if (reg._clips?.length) this._rebuildClipPaths(reg);
+        this._updateDecoration(reg);
     }
 
     // ── sulci.json I/O ───────────────────────────────────────────────────────
 
     toJSON() {
         this._saveRef();
-        return this.regions.map(r => {
+        // a polyline still being drawn is left out until it has two points
+        const complete = this.regions.filter(r => r !== this._poly || r.path.segments.length >= 2);
+        return complete.map(r => {
             const wasFully = r.path.fullySelected;
             r.path.selected = false;
             const json = { uid: r.uid, name: r.name, path: r.path.exportJSON(), path0: r.path0 };
@@ -630,14 +690,14 @@ export class StereographicOverlay {
             if (r._label) r._label.remove();
             r.path.remove();
         }
-        this.regions = []; this.region = null;
+        this.regions = []; this.region = null; this._poly = null;
         const P = this._paper;
         for (const item of data) {
             const path = new P.Path();
             path.importJSON(item.path);
             path.selected = false;
-            const color = path.strokeColor?.toCSS?.() ?? this._nextColor();
-            if (!path.strokeColor) path.strokeColor = new P.Color(color);
+            const color = colorFromName(item.name);     // overrides the colour saved in the file
+            path.strokeColor = color;
             path.strokeWidth = path.strokeWidth || 2;
             this.regions.push({ uid: item.uid, name: item.name, color, path, path0: item.path0 || [], _clips: [] });
         }
@@ -701,11 +761,6 @@ export class StereographicOverlay {
 
     // ── Helpers ──────────────────────────────────────────────────────────────
 
-    _nextColor() {
-        const colors = ['#ff6b6b','#4ecdc4','#45b7d1','#f9ca24','#a29bfe','#fd79a8'];
-        return colors[this.regions.length % colors.length];
-    }
-
     resize() {
         const { clientWidth: w, clientHeight: h } = this.container;
         this._canvas.width = w; this._canvas.height = h;
@@ -715,6 +770,7 @@ export class StereographicOverlay {
 
     destroy() {
         if (this._onWinResize) window.removeEventListener('resize', this._onWinResize);
+        window.removeEventListener('keydown', this._onKeyDown);
         this._paper.view.onFrame = null;
         this._canvas.remove();
     }

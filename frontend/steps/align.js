@@ -232,6 +232,7 @@ export function renderAlignPanel(container) {
     // Tool buttons
     const TOOLS = [
         { id: 'draw',     label: 'Draw',   title: 'Freehand curve' },
+        { id: 'polyline', label: 'Line',   title: 'Polyline: click each point; double-click, Enter or Esc to finish' },
         { id: 'select',   label: 'Select', title: 'Move points / handles' },
         { id: 'addpoint', label: '+Pt',    title: 'Add point to curve' },
         { id: 'delpoint', label: '-Pt',    title: 'Delete point from curve' },
@@ -400,7 +401,10 @@ export function renderAlignPanel(container) {
 
         const nameInput = el('input', { className: 'landmark-name', value: reg.name });
         nameInput.onclick = e => e.stopPropagation();
-        nameInput.onchange = () => state.alignOverlay?.renameRegion(reg, nameInput.value);
+        nameInput.onchange = () => {
+            state.alignOverlay?.renameRegion(reg, nameInput.value);
+            renderStep(state.currentStep);      // the list dot follows the new colour
+        };
         item.appendChild(nameInput);
 
         const revBtn = el('button', { className: 'landmark-del' });
