@@ -4,6 +4,8 @@ import webbrowser
 import os
 import sys
 
+HOSTED_UI = "https://neuroanatomy.github.io/matchmaker/"
+
 
 def find_free_port(start=5000, end=5010):
     for port in range(start, end):
@@ -17,16 +19,25 @@ def find_free_port(start=5000, end=5010):
 
 
 def main():
+    import argparse
+    ap = argparse.ArgumentParser(prog="matchmaker", description="Start the Match Maker backend.")
+    ap.add_argument("--local", action="store_true",
+                    help="open the UI served by the local server instead of the hosted one on GitHub Pages")
+    ap.add_argument("--no-browser", action="store_true", help="start the server without opening a browser")
+    args = ap.parse_args()
+
     # Resolve the data root: directory where the user launched matchmaker,
     # or the repo root when running with `python -m matchmaker`.
     data_root = os.environ.get("MATCHMAKER_ROOT", os.getcwd())
 
     port = int(os.environ["MATCHMAKER_PORT"]) if "MATCHMAKER_PORT" in os.environ else find_free_port()
     url = f"http://localhost:{port}"
+    ui_url = url if args.local else f"{HOSTED_UI}?port={port}"
 
     print(f"Match Maker {__import__('matchmaker').__version__}")
     print(f"Data root : {data_root}")
     print(f"Server    : {url}")
+    print(f"UI        : {ui_url}")
     print("Press Ctrl-C to stop.")
 
     from matchmaker.server import create_app
@@ -38,9 +49,10 @@ def main():
     def _open():
         import time
         time.sleep(0.8)
-        webbrowser.open(url)
+        webbrowser.open(ui_url)
 
-    threading.Thread(target=_open, daemon=True).start()
+    if not args.no_browser:
+        threading.Thread(target=_open, daemon=True).start()
 
     try:
         app.run(host="127.0.0.1", port=port, debug=False, use_reloader=False)

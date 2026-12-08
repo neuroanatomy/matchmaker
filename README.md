@@ -37,7 +37,8 @@ Everything else ships in the repository as Python, with no precompiled binaries.
 ```bash
 cd ~/some/folder/with/your/data   # the folder the file browser opens in
 conda activate matchmaker
-matchmaker                         # starts the server and opens the browser
+matchmaker                         # starts the server and opens the hosted UI (GitHub Pages) in the browser
+matchmaker --local                 # same, but opens the UI served by the local server
 ```
 
 `matchmaker` uses the first free port in 5000–5010 and opens `http://localhost:<port>`. Environment variables:

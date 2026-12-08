@@ -5,6 +5,10 @@ export const API = (() => {
     if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
         return `${location.protocol}//${location.host}`;
     }
+    // `matchmaker` opens the hosted UI as ...?port=NNNN so the page finds the server it started;
+    // remember it for later visits.
+    const qPort = new URLSearchParams(location.search).get('port');
+    if (qPort && /^\d+$/.test(qPort)) localStorage.setItem('mm_port', qPort);
     const port = localStorage.getItem('mm_port') || '5000';
     return `http://localhost:${port}`;
 })();

@@ -53,7 +53,7 @@ function startServer() {
             MATCHMAKER_PORT: String(PORT),
             MATCHMAKER_ROOT: TEST_ROOT,
         };
-        const proc = spawn(pythonBin, ['-m', 'matchmaker'], {
+        const proc = spawn(pythonBin, ['-m', 'matchmaker', '--no-browser'], {
             cwd: PROJECT_ROOT,
             env,
             stdio: 'pipe',
