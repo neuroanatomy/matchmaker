@@ -18,13 +18,37 @@ def find_free_port(start=5000, end=5010):
     raise RuntimeError(f"No free port found in range {start}–{end}")
 
 
+class _QuietAccessLog:
+    """Drop routine successful GET lines (health checks, job polling, file loads) from the
+    request log. Anything else (POST/PUT/DELETE, errors, redirects) is still shown."""
+
+    def filter(self, record):
+        msg = record.getMessage()
+        if "development server" in msg or "Press CTRL+C" in msg or "Running on" in msg:
+            return False  # startup chatter; cli.main() prints its own summary
+        return not ('"GET ' in msg and (msg.rstrip().endswith(" 200 -") or msg.rstrip().endswith(" 304 -")))
+
+
+def _quiet_server_output(verbose):
+    if verbose:
+        return
+    import logging
+    logging.getLogger("werkzeug").addFilter(_QuietAccessLog())
+    # Flask's "development server" banner is noise for a local single-user tool
+    import flask.cli
+    flask.cli.show_server_banner = lambda *a, **k: None
+
+
 def main():
     import argparse
     ap = argparse.ArgumentParser(prog="matchmaker", description="Start the Match Maker backend.")
     ap.add_argument("--local", action="store_true",
                     help="open the UI served by the local server instead of the hosted one on GitHub Pages")
     ap.add_argument("--no-browser", action="store_true", help="start the server without opening a browser")
+    ap.add_argument("-v", "--verbose", action="store_true",
+                    help="show every request and Flask's startup banner")
     args = ap.parse_args()
+    _quiet_server_output(args.verbose)
 
     # Resolve the data root: directory where the user launched matchmaker,
     # or the repo root when running with `python -m matchmaker`.
@@ -38,7 +62,7 @@ def main():
     print(f"Data root : {data_root}")
     print(f"Server    : {url}")
     print(f"UI        : {ui_url}")
-    print("Press Ctrl-C to stop.")
+    print("Ready. Press Ctrl-C to stop.")
 
     from matchmaker.server import create_app
     app = create_app(data_root=data_root)
