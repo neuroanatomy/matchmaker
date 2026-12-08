@@ -23,7 +23,8 @@ class _QuietAccessLog:
     request log. Anything else (POST/PUT/DELETE, errors, redirects) is still shown."""
 
     def filter(self, record):
-        msg = record.getMessage()
+        import re
+        msg = re.sub(r"\x1b\[[0-9;]*m", "", record.getMessage())  # werkzeug may colour status codes
         if "development server" in msg or "Press CTRL+C" in msg or "Running on" in msg:
             return False  # startup chatter; cli.main() prints its own summary
         return not ('"GET ' in msg and (msg.rstrip().endswith(" 200 -") or msg.rstrip().endswith(" 304 -")))
