@@ -28,7 +28,7 @@ where = ["."]
 include = ["matchmaker*"]
 
 [tool.setuptools.package-data]
-matchmaker = ["frontend/**/*", "morph_runner.mjs"]
+matchmaker = ["morph_runner.mjs", "morph.js"]
 
 [tool.pytest.ini_options]
 markers = ["slow: marks tests as slow-running (deselect with -m 'not slow')"]

@@ -1,4 +1,4 @@
-import { ae2sphere, sphere2ae } from './morph.js';
+import { ae2sphere, sphere2ae } from '../matchmaker/morph.js';
 import { colorFromName } from './landmarkcolor.js';
 
 /**

@@ -17,7 +17,7 @@
  */
 import { readFileSync } from 'fs';
 import { parseRotMat, rotateVertsVR, sulciToSbnLinesVR, sbnMorph }
-    from '../frontend/components/morph.js';
+    from './morph.js';
 
 const input = JSON.parse(readFileSync('/dev/stdin', 'utf8'));
 

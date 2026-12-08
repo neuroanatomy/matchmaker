@@ -1,7 +1,7 @@
 import { el, setStatus, preItem } from '../dom-helpers.js';
 import { state } from '../state.js';
 import { apiGet, apiPost, apiPut, pollJob, getMatches, deleteMatch } from '../api.js';
-import { resampleMesh, parseRotMat, rotateVertsVR } from '../components/morph.js';
+import { resampleMesh, parseRotMat, rotateVertsVR } from '../matchmaker/morph.js';
 import { renderStep } from '../app.js';
 
 // ── Step 4 — Match ───────────────────────────────────────────────────────

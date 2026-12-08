@@ -1,5 +1,5 @@
 /**
- * morph-unit.js — unit tests for frontend/components/morph.js
+ * morph-unit.js — unit tests for matchmaker/morph.js
  *
  * Pure Node.js — no browser, no server required.
  * Run: node --test morph-unit.js  (or: npm run test:morph)
@@ -15,7 +15,7 @@ import {
     applyRotation,
     sbnMorph,
     resampleMesh,
-} from '../frontend/components/morph.js';
+} from '../matchmaker/morph.js';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 

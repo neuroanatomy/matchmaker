@@ -1,7 +1,7 @@
 import { el, setStatus } from '../dom-helpers.js';
 import { state } from '../state.js';
 import { meshUrl, apiGet, apiPut } from '../api.js';
-import { parseRotMat } from '../components/morph.js';
+import { parseRotMat } from '../matchmaker/morph.js';
 import { StereoView } from '../components/stereoview.js';
 import { StereographicOverlay } from '../components/stereographic.js';
 import { renderStep } from '../app.js';

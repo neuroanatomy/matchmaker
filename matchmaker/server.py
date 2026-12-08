@@ -66,6 +66,11 @@ def create_app(data_root: str) -> Flask:
         response.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, DELETE, OPTIONS"
         return response
 
+    @app.route("/matchmaker/morph.js")
+    def morph_js():
+        # The frontend imports the morph math from the package (the package never imports the frontend)
+        return send_file(pkg_dir / "morph.js", mimetype="text/javascript")
+
     @app.route("/")
     def index():
         return send_file(frontend_dir / "index.html")

@@ -43,7 +43,7 @@ def _vertex_faces(F):
 # ── sulci.json -> lines ──────────────────────────────────────────────────────
 
 def ae2sphere(u, v):
-    """Azimuthal-equidistant (u, v) -> unit vector (same as frontend/components/morph.js)."""
+    """Azimuthal-equidistant (u, v) -> unit vector (same as matchmaker/morph.js)."""
     b = np.hypot(u, v)
     if b < 1e-10:
         return np.array([0., 0., 1.])
